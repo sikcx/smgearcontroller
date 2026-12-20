@@ -64,8 +64,9 @@ def _keyboard_output_update(snapshot):
   try:
    if not config.get('enabled',False):
     if keyboard_device is not None:
+     from evdev import ecodes
      for code in keyboard_active_keys:
-      keyboard_device.write(__import__('evdev').ecodes.EV_KEY,code,0)
+      if hasattr(ecodes,code): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
      keyboard_device.syn(); keyboard_device.close()
     keyboard_device=None; keyboard_active_keys=set()
     return
