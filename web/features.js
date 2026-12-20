@@ -123,3 +123,24 @@ async function downloadDiagnosticBundle(){
   if(status)status.textContent='Diagnostic bundle exported · '+packets.length+' recent packets · Bluetooth identifiers omitted.';
  }catch(e){if(status)status.textContent='Bundle export failed: '+e.message}
 }
+
+async function refreshSensorAnalysis(){
+ try{
+  const r=await fetch('/api/sensors/analysis',{cache:'no-store'}),d=await r.json();
+  if(!r.ok)throw Error(d.error||'Sensor analysis unavailable');
+  const put=(id,value)=>{const el=byId(id);if(el)el.textContent=value};
+  put('analysisSamples',d.samples??0);
+  put('analysisInterval',d.timing?.interval_ms==null?'—':d.timing.interval_ms+' ms');
+  put('analysisJitter',d.timing?.jitter_ms==null?'—':d.timing.jitter_ms+' ms');
+  put('analysisGaps',d.timing?.gaps??0);
+  const lines=[];
+  for(const [field,axes] of Object.entries(d.axes||{})){
+   lines.push(field.replace('_raw','').toUpperCase());
+   for(const [axis,v] of Object.entries(axes||{})){
+    if(v)lines.push('  '+axis.toUpperCase()+': mean '+v.mean+' · σ '+v.stddev+' · min '+v.min+' · max '+v.max+' · n='+v.n);
+   }
+  }
+  put('analysisAxes',lines.join('\n')||'Waiting for enough sensor packets…');
+ }catch(e){const el=byId('analysisAxes');if(el)el.textContent='Analysis unavailable: '+e.message}
+}
+setInterval(()=>{if(byId('page-sensors')?.classList.contains('active'))refreshSensorAnalysis()},4000);
