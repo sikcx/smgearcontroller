@@ -47,6 +47,7 @@ keyboard_last_tap = {}
 keyboard_long_fired = set()
 keyboard_toggled_keys = set()
 keyboard_last_repeat = {}
+keyboard_suspended = False
 KEYBOARD_BUTTONS = ('trigger','click','home','back','vol_up','vol_down')
 KEYBOARD_ALLOWED = {
  'KEY_A','KEY_B','KEY_C','KEY_D','KEY_E','KEY_F','KEY_G','KEY_H','KEY_I','KEY_J',
@@ -65,7 +66,7 @@ def _keyboard_output_update(snapshot):
  """Emit allowlisted keyboard actions from physical controller button edges."""
  global keyboard_device, keyboard_active_keys, keyboard_previous_buttons
  global keyboard_down_at, keyboard_last_tap, keyboard_long_fired
- global keyboard_toggled_keys, keyboard_last_repeat
+ global keyboard_toggled_keys, keyboard_last_repeat, keyboard_suspended
  settings=read_json(SETTINGS,DEFAULTS)
  config=settings.get('keyboard',{})
  now=time.monotonic()
@@ -79,11 +80,19 @@ def _keyboard_output_update(snapshot):
      keyboard_device.syn(); keyboard_device.close()
     keyboard_device=None; keyboard_active_keys=set(); keyboard_previous_buttons=set()
     keyboard_down_at={}; keyboard_last_tap={}; keyboard_long_fired=set()
-    keyboard_toggled_keys=set(); keyboard_last_repeat={}
+    keyboard_toggled_keys=set(); keyboard_last_repeat={}; keyboard_suspended=False
     return
    buttons=(snapshot.get('packet') or {}).get('buttons') or []
    if not isinstance(buttons,list): buttons=[]
    pressed=set(button for button in buttons if button in KEYBOARD_BUTTONS)
+   if keyboard_suspended:
+    if not pressed: keyboard_suspended=False
+    else:
+     for code in keyboard_active_keys | keyboard_toggled_keys:
+      keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+     keyboard_device.syn(); keyboard_active_keys=set(); keyboard_toggled_keys=set()
+     keyboard_previous_buttons=pressed
+     return
    bindings=config.get('bindings',{})
    behaviors=config.get('behavior',{})
    def keys_for(button):
@@ -445,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
    cfg=read_json(SETTINGS,DEFAULTS).get('keyboard',{})
    with keyboard_lock:
     self.send_json({'enabled':bool(cfg.get('enabled',False)),'available':keyboard_device is not None,
-                    'active_keys':sorted(keyboard_active_keys),'buttons':list(KEYBOARD_BUTTONS)})
+                    'active_keys':sorted(keyboard_active_keys),'buttons':list(KEYBOARD_BUTTONS),'suspended':keyboard_suspended})
    return
   if path=='/api/airmouse/status':
    with gyro_output_lock: self.send_json(dict(gyro_output))
@@ -552,6 +561,19 @@ class Handler(BaseHTTPRequestHandler):
       result={'ok':False,'stdout':'','stderr':'No upstream Samsung-VR-Controller checkout was found. Set VRCONTROLLER_DIR to its folder.'}
    else: self.send_json({'ok':False,'error':'Unknown action'},400); return
    self.send_json(result); return
+  if path=='/api/keyboard/release':
+   global keyboard_suspended, keyboard_active_keys, keyboard_toggled_keys, keyboard_previous_buttons
+   with keyboard_lock:
+    try:
+     if keyboard_device is not None:
+      from evdev import ecodes
+      for code in keyboard_active_keys | keyboard_toggled_keys:
+       if hasattr(ecodes,code): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+      keyboard_device.syn()
+     keyboard_active_keys=set(); keyboard_toggled_keys=set(); keyboard_suspended=True
+     self.send_json({'ok':True,'suspended':True,'message':'All virtual keys released. Output resumes after every controller button is released.'})
+    except Exception as exc: self.send_json({'ok':False,'error':str(exc)},500)
+   return
   if path=='/api/settings':
    old=read_json(SETTINGS,DEFAULTS); old.update(data)
    keyboard=old.get('keyboard',{})
