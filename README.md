@@ -23,6 +23,7 @@ The dashboard includes:
 - View recent `vrcontroller` journal entries.
 - Read and edit `~/.config/vrcontroller/config.toml`.
 - Save dashboard preferences and named profile snapshots under `~/.config/gearvr-control-center/`.
+- Local-only HTTP API with a fixed command allow-list, no wildcard CORS, and bounded JSON request bodies.
 
 ## Important limitations
 
@@ -51,6 +52,16 @@ Or run from the project directory:
 ```
 
 The dashboard opens at `http://127.0.0.1:8766`. It binds to localhost only and should not be exposed to a LAN or public network.
+
+## Tests
+
+Run the offline smoke tests with:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+GitHub Actions is configured to run these tests on pushes and pull requests to `main`.
 
 ## Troubleshooting
 
