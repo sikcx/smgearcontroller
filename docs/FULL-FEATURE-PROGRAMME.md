@@ -153,3 +153,13 @@ Only mark a feature complete after its code, tests and required hardware validat
 - [x] Per-axis sample count, mean, standard deviation, minimum and maximum.
 - [x] Packet interval, timing jitter and gap estimates; all outputs remain explicitly uncalibrated.
 - [ ] Compare stationary noise windows across repeated calibration sessions on physical hardware.
+
+
+## Air-mouse control expansion
+
+- [x] Independent horizontal and vertical sensitivity controls.
+- [x] Configurable response-curve exponent.
+- [x] Maximum pointer velocity cap to constrain sudden movement.
+- [x] Configurable trigger and touchpad-click mouse buttons (left/right/middle/disabled).
+- [x] Backend bounds validation for all new tuning values and mouse-button mappings.
+- [ ] Verify axis direction, response curve feel, speed cap and button edges with the physical controller on Wayland.
