@@ -10,7 +10,11 @@ The dashboard includes:
 - Bluetooth device scan through BlueZ.
 - Sensor-status page linking to the upstream live telemetry page.
 - Upstream default input reference and a direct TOML config editor.
-- Calibration, gyro air-mouse and virtual-gamepad pages clearly marked as planned.
+- Interactive raw-sensor baseline capture with saved reference offsets.
+- Gyro tuning preview with sensitivity, smoothing and axis inversion preferences (preview only; no pointer injection).
+- Physical button-state monitor and gamepad layout/deadzone preference tester (no virtual uinput device is created).
+- Editable dashboard mapping profiles stored locally; applying them to the upstream daemon is not yet wired.
+- System diagnostics for Python, Bleak, Bluetooth CLI, `/dev/uinput` availability and daemon reachability.
 - Saved preference profiles and service journal logs.
 - Responsive dark-violet interface designed for desktop and mobile-sized windows.
 
@@ -33,7 +37,9 @@ The dashboard includes:
 - The direct BLE connection/notification path is newly implemented but has not been tested on the physical controller. Some firmware may require an acknowledgement-aware stream-start sequence; this build deliberately does not send it.
 - The 60-byte decoder is provisional and has not been checked against real controller captures.
 - Structured raw notification fields are shown when packets arrive; physical sensor units and touchpad coordinate packing remain unverified.
-- Air-mouse output, uinput virtual gamepad, live mapping application, calibration workflow and SteamVR/OpenXR integration are not implemented.
+- Calibration stores averaged raw accelerometer/gyroscope reference offsets; it does not alter the upstream daemon's sensor stream.
+- Gyro controls currently provide a unitless preview only. Gamepad page monitors physical button states but does not create a virtual device.
+- OS-level air-mouse pointer output, virtual uinput gamepad, live mapping application and SteamVR/OpenXR integration are not implemented.
 - No physical-controller end-to-end test has been completed for this repository. Sensor scales, timestamp semantics and touchpad coordinate packing remain unverified.
 - The connection status is only a hint derived from the daemon's status page; it is not a direct BLE connection-state API.
 
