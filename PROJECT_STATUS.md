@@ -98,3 +98,8 @@ Added a live Sensor Status panel that derives button press edges from the dashbo
 ## Gyro calibration noise report (2026-12-21)
 
 The air-mouse calibration flow now reports per-axis gyroscope standard deviation (sigma) in raw counts from the captured sample set. This gives users a simple indication of motion/noise during the capture; it does not apply an arbitrary pass/fail threshold or claim calibrated physical units. Updated the UI copy to match the actual five-second capture. Runtime and hardware validation remain pending.
+
+
+## Emergency output stop (2026-12-21)
+
+Added a dashboard emergency-stop control that disables virtual air-mouse and keyboard output, releases active virtual mouse buttons and keyboard keys, closes the virtual input devices, and suspends keyboard output until the controller buttons are released. It deliberately leaves the upstream Bluetooth daemon running. Runtime and physical-device validation remain pending.
