@@ -93,3 +93,8 @@ The dashboard is intended for localhost use only. Keep it bound to `127.0.0.1`; 
 ## Input activity radar (2026-12-21)
 
 Added a live Sensor Status panel that derives button press edges from the dashboard's existing shared-daemon history. It reports total presses in a rolling 30-second window, most-used button, time since last press, currently held buttons, and per-button activity share. It is a read-only monitor; it does not alter mappings or send controller commands. Physical-device behaviour and browser rendering still need validation.
+
+
+## Gyro calibration noise report (2026-12-21)
+
+The air-mouse calibration flow now reports per-axis gyroscope standard deviation (sigma) in raw counts from the captured sample set. This gives users a simple indication of motion/noise during the capture; it does not apply an arbitrary pass/fail threshold or claim calibrated physical units. Updated the UI copy to match the actual five-second capture. Runtime and hardware validation remain pending.
