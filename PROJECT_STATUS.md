@@ -93,3 +93,8 @@ The dashboard is intended for localhost use only. Keep it bound to `127.0.0.1`; 
 ## Input activity radar (2026-12-21)
 
 Added a live Sensor Status panel that derives button press edges from the dashboard's existing shared-daemon history. It reports total presses in a rolling 30-second window, most-used button, time since last press, currently held buttons, and per-button activity share. It is a read-only monitor; it does not alter mappings or send controller commands. Physical-device behaviour and browser rendering still need validation.
+
+
+## Emergency output stop (2026-12-21)
+
+Added a dashboard emergency-stop control that disables virtual air-mouse and keyboard output, releases active virtual mouse buttons and keyboard keys, closes the virtual input devices, and suspends keyboard output until the controller buttons are released. It deliberately leaves the upstream Bluetooth daemon running. Runtime and physical-device validation remain pending.
