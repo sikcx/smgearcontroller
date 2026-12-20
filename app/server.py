@@ -226,16 +226,23 @@ def _gyro_output_update(snapshot):
    deadzone=12.0 if abs(deadzone_value-4.0)<0.0001 or abs(deadzone_value-18.0)<0.0001 else max(0.0,min(80.0,deadzone_value))
    # Yaw (Z) drives horizontal movement; pitch (X) drives vertical.
    raw=[avg[2]-float(offset.get('z',0)), avg[0]-float(offset.get('x',0))]
+   curve=max(0.5,min(2.5,float(tune.get('response_curve',1.0))))
    target=[]
    for value in raw:
     value=max(-2500.0,min(2500.0,value))
-    target.append(0.0 if abs(value)<deadzone else value-(deadzone if value>0 else -deadzone))
+    value=0.0 if abs(value)<deadzone else value-(deadzone if value>0 else -deadzone)
+    magnitude=abs(value)/2500.0
+    target.append((1 if value>=0 else -1)*(magnitude**curve)*2500.0)
    k=1.0-smoothing
    gyro_smooth=[gyro_smooth[i]+k*(target[i]-gyro_smooth[i]) for i in range(2)]
-   # Integrate angular-rate counts over the real controller sample interval.
-   scale=1.5*sensitivity
-   dx=gyro_smooth[0]*dt*scale*(-1 if tune.get('invert_x') else 1)
-   dy=gyro_smooth[1]*dt*scale*(-1 if tune.get('invert_y') else 1)
+   # Independent axis gain, then cap pointer velocity to avoid sudden jumps.
+   x_gain=max(0.05,min(10.0,float(tune.get('x_sensitivity',sensitivity))))
+   y_gain=max(0.05,min(10.0,float(tune.get('y_sensitivity',sensitivity))))
+   dx=gyro_smooth[0]*dt*1.5*x_gain*(-1 if tune.get('invert_x') else 1)
+   dy=gyro_smooth[1]*dt*1.5*y_gain*(-1 if tune.get('invert_y') else 1)
+   max_speed=max(100.0,min(6000.0,float(tune.get('max_speed',1800.0))))
+   dx=max(-max_speed*dt,min(max_speed*dt,dx))
+   dy=max(-max_speed*dt,min(max_speed*dt,dy))
    out=[]
    for i,value in enumerate((dx,dy)):
     total=value+gyro_remainder[i]
@@ -367,7 +374,7 @@ DEFAULTS = {
  'mappings': {'trigger':'BTN_LEFT','touchpad_click':'BTN_RIGHT','home':'KEY_LEFTMETA',
               'back':'KEY_BACK','volume_up':'KEY_VOLUMEUP','volume_down':'KEY_VOLUMEDOWN'},
  'advanced': {'status_port':8765,'autostart':False,'verbose':False},
- 'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'invert_x':False,'invert_y':False},
+ 'air_mouse': {'enabled':False,'sensitivity':1.0,'x_sensitivity':1.0,'y_sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'response_curve':1.0,'max_speed':1800.0,'invert_x':False,'invert_y':False},
  'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
  'keyboard': {'enabled':False,'bindings':{'trigger':['KEY_ENTER'],'click':['KEY_SPACE'],'home':['KEY_LEFTMETA'],'back':['KEY_ESC'],'vol_up':['KEY_VOLUMEUP'],'vol_down':['KEY_VOLUMEDOWN']}},
 }
@@ -626,6 +633,17 @@ class Handler(BaseHTTPRequestHandler):
    return
   if path=='/api/settings':
    old=read_json(SETTINGS,DEFAULTS); old.update(data)
+   air=old.get('air_mouse',{})
+   if not isinstance(air,dict): self.send_json({'ok':False,'error':'air_mouse must be an object'},400); return
+   try:
+    air['enabled']=bool(air.get('enabled',False))
+    for key,default,low,high in [('sensitivity',1.0,0.05,10.0),('x_sensitivity',air.get('sensitivity',1.0),0.05,10.0),('y_sensitivity',air.get('sensitivity',1.0),0.05,10.0),('smoothing',0.15,0.0,0.95),('deadzone',12.0,0.0,80.0),('response_curve',1.0,0.5,2.5),('max_speed',1800.0,100.0,6000.0)]:
+     value=float(air.get(key,default))
+     if not math.isfinite(value): raise ValueError(key)
+     air[key]=max(low,min(high,value))
+    air['invert_x']=bool(air.get('invert_x',False)); air['invert_y']=bool(air.get('invert_y',False))
+   except (TypeError,ValueError): self.send_json({'ok':False,'error':'Invalid air-mouse tuning values'},400); return
+   old['air_mouse']=air
    keyboard=old.get('keyboard',{})
    if not isinstance(keyboard,dict): self.send_json({'ok':False,'error':'keyboard must be an object'},400); return
    bindings=keyboard.get('bindings',{})
