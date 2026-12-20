@@ -77,7 +77,7 @@ This document is the implementation checklist for the expanded control centre. A
 - [ ] Raw packet hex/field inspector with decoder-version annotation.
 - [ ] Touchpad coordinate visualizer with observed bounds and calibration.
 - [ ] Calibration comparison, history and reset.
-- [ ] Reproducible diagnostic bundle (JSON plus system/software metadata).
+- [x] Privacy-conscious diagnostic bundle export (JSON, system/software checks, live stream summary and recent sensor/button samples; Bluetooth identifiers omitted).
 - [ ] Session recorder with start/stop, bounded storage and CSV/JSON export.
 - [ ] Clear warning when values are raw or their units are not verified.
 
@@ -137,3 +137,10 @@ This document is the implementation checklist for the expanded control centre. A
 ## Release rule
 
 Only mark a feature complete after its code, tests and required hardware validation exist. UI controls that only save preferences must be labelled as preferences, not as active controller functionality.
+
+
+## Additional diagnostics expansion
+
+- [x] Live checks for Python evdev, `/dev/uinput` permissions, input-group membership, systemd user support, controller stream freshness, gyro output and virtual keyboard state.
+- [x] One-click diagnostic bundle export with recent packet samples and no Bluetooth address/device identifiers.
+- [ ] Validate the expanded diagnostics and exported bundle on CachyOS with the physical ET-YO324.
