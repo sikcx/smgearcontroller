@@ -201,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
    self.send_json({'path':str(CONFIG_TOML),'exists':CONFIG_TOML.exists(),'content':CONFIG_TOML.read_text() if CONFIG_TOML.exists() else ''}); return
   file=WEB/'index.html' if path=='/' else (WEB/path.lstrip('/'))
   if not file.resolve().is_relative_to(WEB.resolve()) or not file.is_file(): self.send_error(404); return
-  data=file.read_bytes(); self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8' if file.suffix=='.html' else 'text/plain'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
+  data=file.read_bytes(); self.send_response(200); mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'}.get(file.suffix,'text/plain; charset=utf-8'); self.send_header('Content-Type',mime); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
  def do_POST(self):
   path=urlparse(self.path).path
   try:
