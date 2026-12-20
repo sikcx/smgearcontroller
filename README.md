@@ -16,7 +16,7 @@ The dashboard includes:
 
 ## What currently works
 
-- Start, stop, restart, enable and disable the `vrcontroller` systemd **user** service.
+- Start and stop the upstream daemon through an existing systemd user service, or launch/stop it directly from a detected upstream checkout. Enable/disable autostart is available only when a systemd user service exists.
 - Invoke the upstream `vrcontroller pair` command.
 - Scan nearby BLE devices with Bleak, show RSSI/service UUID metadata, and flag likely ET-YO324 matches using its documented service UUID/name hints.
 - Explicitly connect to a selected BLE device, subscribe to the documented data characteristic, and display decoded notification snapshots through a local API. This is passive: the app sends no GATT writes or stream-start commands.
@@ -41,7 +41,7 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the milestone checklist and [ET-Y
 
 ## Install on CachyOS
 
-Requirements: Python 3.10+, BlueZ (`bluetoothctl`), Bleak (installed by the CachyOS installer), and the upstream `vrcontroller` project or installed user service.
+Requirements: Python 3.10+, BlueZ (`bluetoothctl`), Bleak (installed by the CachyOS installer), and the upstream `vrcontroller` project. A systemd user service is optional.
 
 The installer creates an isolated virtual environment under `~/.local/share/gearvr-control-center/.venv`; it does not install Python packages into the system interpreter.
 
@@ -71,7 +71,7 @@ GitHub Actions is configured to run these tests on pushes and pull requests to `
 
 ## Troubleshooting
 
-- `systemctl --user` actions require the upstream user service to be installed.
+- If no `vrcontroller.service` exists, the dashboard tries to launch the upstream checkout directly from common folder names in your home directory. If your checkout is elsewhere, start the dashboard with `VRCONTROLLER_DIR=/full/path/to/Samsung-VR-Controller ./launch.sh`.
 - Bluetooth scanning requires BlueZ and an active Bluetooth adapter.
 - If pairing fails, first verify the upstream project independently with `.venv/bin/python -m vrcontroller -v` from its own directory.
 - Only one application can hold the controller's BLE connection at a time.
