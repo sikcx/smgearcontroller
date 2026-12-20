@@ -41,6 +41,12 @@ gyro_remainder = [0.0, 0.0]
 keyboard_lock = threading.Lock()
 keyboard_device = None
 keyboard_active_keys = set()
+keyboard_previous_buttons = set()
+keyboard_down_at = {}
+keyboard_last_tap = {}
+keyboard_long_fired = set()
+keyboard_toggled_keys = set()
+keyboard_last_repeat = {}
 KEYBOARD_BUTTONS = ('trigger','click','home','back','vol_up','vol_down')
 KEYBOARD_ALLOWED = {
  'KEY_A','KEY_B','KEY_C','KEY_D','KEY_E','KEY_F','KEY_G','KEY_H','KEY_I','KEY_J',
@@ -56,45 +62,89 @@ KEYBOARD_ALLOWED = {
 }
 
 def _keyboard_output_update(snapshot):
- """Emit safe, allowlisted keyboard press/release events from controller buttons."""
- global keyboard_device, keyboard_active_keys
+ """Emit allowlisted keyboard actions from physical controller button edges."""
+ global keyboard_device, keyboard_active_keys, keyboard_previous_buttons
+ global keyboard_down_at, keyboard_last_tap, keyboard_long_fired
+ global keyboard_toggled_keys, keyboard_last_repeat
  settings=read_json(SETTINGS,DEFAULTS)
  config=settings.get('keyboard',{})
+ now=time.monotonic()
  with keyboard_lock:
   try:
+   from evdev import UInput, ecodes
    if not config.get('enabled',False):
     if keyboard_device is not None:
-     from evdev import ecodes
-     for code in keyboard_active_keys:
+     for code in keyboard_active_keys | keyboard_toggled_keys:
       if hasattr(ecodes,code): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
      keyboard_device.syn(); keyboard_device.close()
-    keyboard_device=None; keyboard_active_keys=set()
+    keyboard_device=None; keyboard_active_keys=set(); keyboard_previous_buttons=set()
+    keyboard_down_at={}; keyboard_last_tap={}; keyboard_long_fired=set()
+    keyboard_toggled_keys=set(); keyboard_last_repeat={}
     return
-   from evdev import UInput, ecodes
    buttons=(snapshot.get('packet') or {}).get('buttons') or []
    if not isinstance(buttons,list): buttons=[]
+   pressed=set(button for button in buttons if button in KEYBOARD_BUTTONS)
    bindings=config.get('bindings',{})
-   wanted=set()
-   for button in KEYBOARD_BUTTONS:
-    if button in buttons:
-     combo=bindings.get(button,[])
-     if isinstance(combo,str): combo=[part.strip().upper() for part in combo.split('+')]
-     if isinstance(combo,list):
-      wanted.update(code for code in combo if isinstance(code,str) and code in KEYBOARD_ALLOWED and hasattr(ecodes,code))
+   behaviors=config.get('behavior',{})
+   def keys_for(button):
+    combo=bindings.get(button,[])
+    if isinstance(combo,str): combo=[part.strip().upper() for part in combo.split('+')]
+    if not isinstance(combo,list): return set()
+    return {code for code in combo if isinstance(code,str) and code in KEYBOARD_ALLOWED and hasattr(ecodes,code)}
    if keyboard_device is None:
     codes=[getattr(ecodes,name) for name in sorted(KEYBOARD_ALLOWED) if hasattr(ecodes,name)]
     keyboard_device=UInput({ecodes.EV_KEY:codes},name='Gear VR Keyboard')
+   tap_events=[]
+   hold_keys=set()
+   for button in KEYBOARD_BUTTONS:
+    is_down=button in pressed
+    was_down=button in keyboard_previous_buttons
+    mode=behaviors.get(button,'hold')
+    combo=keys_for(button)
+    if is_down and not was_down:
+     keyboard_down_at[button]=now
+     keyboard_long_fired.discard(button)
+     if mode=='tap':
+      tap_events.append(combo)
+     elif mode=='double':
+      previous=keyboard_last_tap.get(button,0)
+      if now-previous<=0.45 and previous:
+       tap_events.append(combo); keyboard_last_tap.pop(button,None)
+      else: keyboard_last_tap[button]=now
+     elif mode=='toggle':
+      keyboard_toggled_keys.symmetric_difference_update(combo)
+    if is_down and mode=='long' and button not in keyboard_long_fired and now-keyboard_down_at.get(button,now)>=0.7:
+     tap_events.append(combo); keyboard_long_fired.add(button)
+    if is_down and mode in ('hold','repeat'):
+     hold_keys.update(combo)
+     if mode=='repeat':
+      for code in combo:
+       last=keyboard_last_repeat.get((button,code),0)
+       if now-last>=0.45 and now-keyboard_down_at.get(button,now)>=0.45:
+        keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),2)
+        keyboard_last_repeat[(button,code)]=now
+    if was_down and not is_down:
+     keyboard_down_at.pop(button,None); keyboard_long_fired.discard(button)
+     for key in list(keyboard_last_repeat):
+      if key[0]==button: keyboard_last_repeat.pop(key,None)
+   wanted=hold_keys | keyboard_toggled_keys
    for code in sorted(keyboard_active_keys-wanted):
     keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
    for code in sorted(wanted-keyboard_active_keys):
     keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),1)
    if wanted != keyboard_active_keys: keyboard_device.syn()
+   for combo in tap_events:
+    for code in sorted(combo): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),1)
+    keyboard_device.syn()
+    for code in sorted(combo): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+    keyboard_device.syn()
    keyboard_active_keys=wanted
-  except Exception:
+   keyboard_previous_buttons=pressed
+  except Exception as exc:
    if keyboard_device is not None:
     try: keyboard_device.close()
     except Exception: pass
-   keyboard_device=None; keyboard_active_keys=set()
+   keyboard_device=None; keyboard_active_keys=set(); keyboard_previous_buttons=set()
 
 def upstream_normalise(snapshot):
  packet = snapshot.get('packet') or {}
@@ -516,6 +566,11 @@ class Handler(BaseHTTPRequestHandler):
      self.send_json({'ok':False,'error':f'Invalid key combo for {button}'},400); return
     clean[button]=combo
    keyboard['bindings']=clean
+   behaviors=keyboard.get('behavior',{})
+   allowed_behaviors={'hold','tap','double','long','toggle','repeat'}
+   if not isinstance(behaviors,dict) or any(button not in KEYBOARD_BUTTONS or mode not in allowed_behaviors for button,mode in behaviors.items()):
+    self.send_json({'ok':False,'error':'Invalid keyboard behavior mode'},400); return
+   keyboard['behavior']={button:behaviors.get(button,'hold') for button in KEYBOARD_BUTTONS}
    keyboard['enabled']=bool(keyboard.get('enabled',False))
    old['keyboard']=keyboard
    write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
