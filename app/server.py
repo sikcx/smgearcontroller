@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gear VR Control Center — local UI and Linux integration."""
 from __future__ import annotations
-import json, os, re, shutil, subprocess, threading, time, urllib.request, urllib.error
+import json, math, os, re, shutil, subprocess, threading, time, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -30,6 +30,12 @@ upstream_last_seen = 0.0
 upstream_connected_at = None
 upstream_packet_count = 0
 upstream_last_raw = None
+gyro_output_lock = threading.Lock()
+gyro_output = {'active':False,'available':None,'error':None,'device':None}
+gyro_device = None
+gyro_last_timestamp = None
+gyro_smooth = [0.0, 0.0]
+gyro_remainder = [0.0, 0.0]
 
 def upstream_normalise(snapshot):
  packet = snapshot.get('packet') or {}
@@ -51,6 +57,73 @@ def upstream_normalise(snapshot):
          'button_mask':sum(bit for name,bit in zip(button_names,(1,2,4,8,16,32)) if buttons[name]),
          'raw':packet.get('raw'),'battery_percent':snapshot.get('battery') if isinstance(snapshot.get('battery'),int) and 0<=snapshot.get('battery')<=100 else None}
 
+def _gyro_output_update(snapshot):
+ """Optionally turn upstream gyro samples into relative mouse events."""
+ global gyro_device, gyro_last_timestamp, gyro_smooth, gyro_remainder
+ settings=read_json(SETTINGS,DEFAULTS).get('air_mouse',{})
+ enabled=bool(settings.get('enabled',False))
+ with gyro_output_lock:
+  if not enabled:
+   if gyro_device is not None:
+    try: gyro_device.close()
+    except Exception: pass
+    gyro_device=None
+   gyro_last_timestamp=None; gyro_smooth=[0.0,0.0]; gyro_remainder=[0.0,0.0]
+   gyro_output.update(active=False,error=None,device=None)
+   return
+  try:
+   if gyro_device is None:
+    from evdev import UInput, ecodes
+    gyro_device=UInput({ecodes.EV_REL:[ecodes.REL_X,ecodes.REL_Y]},name='Gear VR Gyro Air Mouse')
+    gyro_output.update(available=True,device=gyro_device.device.path if gyro_device.device else 'uinput',error=None)
+   else:
+    from evdev import ecodes
+   packet=snapshot.get('packet') or {}
+   samples=packet.get('imu') or []
+   if not samples: return
+   valid=[s for s in samples if isinstance(s.get('gyro'),list) and len(s['gyro'])==3]
+   if not valid: return
+   timestamp=int(valid[-1].get('t',0))
+   if not timestamp: return
+   if gyro_last_timestamp is None:
+    gyro_last_timestamp=timestamp
+    gyro_output.update(active=True,error=None)
+    return
+   dt=(timestamp-gyro_last_timestamp)/1000000.0
+   gyro_last_timestamp=timestamp
+   if dt<=0 or dt>0.15: return
+   avg=[sum(float(s['gyro'][i]) for s in valid)/len(valid) for i in range(3)]
+   calibration=read_json(CALIBRATION,{})
+   offset=calibration.get('gyroscope_offset') or {}
+   tune=settings
+   sensitivity=max(0.1,min(5.0,float(tune.get('sensitivity',1.0))))
+   smoothing=max(0.0,min(0.95,float(tune.get('smoothing',0.35))))
+   # Controller yaw (Z) drives horizontal movement; pitch (X) drives vertical.
+   raw=[avg[2]-float(offset.get('z',0)), avg[0]-float(offset.get('x',0))]
+   deadzone=12.0
+   target=[]
+   for value in raw:
+    target.append(0.0 if abs(value)<deadzone else value)
+   k=1.0-smoothing
+   gyro_smooth=[gyro_smooth[i]+k*(target[i]-gyro_smooth[i]) for i in range(2)]
+   scale=0.004*sensitivity
+   dx=gyro_smooth[0]*dt*scale*(-1 if tune.get('invert_x') else 1)
+   dy=gyro_smooth[1]*dt*scale*(-1 if tune.get('invert_y') else 1)
+   out=[]
+   for i,value in enumerate((dx,dy)):
+    total=value+gyro_remainder[i]; whole=int(total); gyro_remainder[i]=total-whole; out.append(whole)
+   if out[0] or out[1]:
+    gyro_device.write(ecodes.EV_REL,ecodes.REL_X,out[0])
+    gyro_device.write(ecodes.EV_REL,ecodes.REL_Y,out[1])
+    gyro_device.syn()
+   gyro_output.update(active=True,error=None)
+  except Exception as exc:
+   gyro_output.update(active=False,available=False,error=str(exc))
+   if gyro_device is not None:
+    try: gyro_device.close()
+    except Exception: pass
+    gyro_device=None
+
 def _upstream_reader():
  global upstream_last_seen, upstream_connected_at, upstream_packet_count, upstream_last_raw
  while True:
@@ -62,6 +135,7 @@ def _upstream_reader():
      snap=json.loads(line[5:].strip().decode('utf-8'))
      now=time.time()
      raw=(snap.get('packet') or {}).get('raw')
+     _gyro_output_update(snap)
      with upstream_lock:
       previous_state=upstream_cache.get('state')
       if snap.get('state')=='connected' and previous_state!='connected': upstream_connected_at=now
@@ -249,6 +323,9 @@ class Handler(BaseHTTPRequestHandler):
   path=urlparse(self.path).path
   if path=='/api/status': self.send_json(status()); return
   if path=='/api/upstream/telemetry': self.send_json(upstream_status()); return
+  if path=='/api/airmouse/status':
+   with gyro_output_lock: self.send_json(dict(gyro_output))
+   return
   if path=='/api/upstream/history':
    ensure_upstream_reader()
    with upstream_lock: self.send_json({'history':list(upstream_history),'limit':600})
