@@ -232,7 +232,15 @@ class Handler(BaseHTTPRequestHandler):
     result=run(['systemctl','--user',action,'vrcontroller.service'],timeout=15) if user_service_exists() else {'ok':False,'stdout':'','stderr':'No vrcontroller systemd user service is installed; direct launch does not need enable/disable.'}
    elif action=='pair':
     binary=shutil.which('vrcontroller')
-    result=run([binary,'pair'],timeout=15) if binary else {'ok':False,'stdout':'','stderr':'The vrcontroller CLI is not on PATH. Pair using the upstream project instructions, then start the daemon.'}
+    if binary:
+     result=run([binary,'pair'],timeout=75)
+    else:
+     command,cwd=daemon_target()
+     if command:
+      python=command[0]
+      result=run([python,'-m','vrcontroller','pair'],timeout=75)
+     else:
+      result={'ok':False,'stdout':'','stderr':'No upstream Samsung-VR-Controller checkout was found. Set VRCONTROLLER_DIR to its folder.'}
    else: self.send_json({'ok':False,'error':'Unknown action'},400); return
    self.send_json(result); return
   if path=='/api/settings':
