@@ -36,6 +36,8 @@ gyro_device = None
 gyro_last_timestamp = None
 gyro_smooth = [0.0, 0.0]
 gyro_remainder = [0.0, 0.0]
+gyro_previous_buttons = set()
+gyro_active_buttons = set()
 
 # Optional virtual keyboard output. It consumes the existing daemon stream only.
 keyboard_lock = threading.Lock()
@@ -182,7 +184,7 @@ def upstream_normalise(snapshot):
 
 def _gyro_output_update(snapshot):
  """Convert fresh, calibrated upstream IMU samples into relative pointer events."""
- global gyro_device, gyro_last_timestamp, gyro_smooth, gyro_remainder
+ global gyro_device, gyro_last_timestamp, gyro_smooth, gyro_remainder, gyro_previous_buttons, gyro_active_buttons
  settings=read_json(SETTINGS,DEFAULTS).get('air_mouse',{})
  enabled=bool(settings.get('enabled',False))
  with gyro_output_lock:
@@ -192,6 +194,7 @@ def _gyro_output_update(snapshot):
     except Exception: pass
     gyro_device=None
    gyro_last_timestamp=None; gyro_smooth=[0.0,0.0]; gyro_remainder=[0.0,0.0]
+   gyro_previous_buttons=set(); gyro_active_buttons=set()
    gyro_output.update(active=False,error=None,device=None)
    return
   try:
@@ -202,6 +205,18 @@ def _gyro_output_update(snapshot):
    else:
     from evdev import ecodes
    packet=snapshot.get('packet') or {}
+   physical=set(packet.get('buttons') or [])
+   button_map=settings.get('mouse_buttons',{'trigger':'BTN_LEFT','click':'BTN_RIGHT'})
+   allowed_mouse={'BTN_LEFT','BTN_RIGHT','BTN_MIDDLE','DISABLED'}
+   wanted_buttons={code for name,code in button_map.items() if name in ('trigger','click','home','back','vol_up','vol_down') and code in allowed_mouse and code!='DISABLED' and name in physical}
+   changed=False
+   for code in sorted(gyro_active_buttons-wanted_buttons):
+    gyro_device.write(ecodes.EV_KEY,getattr(ecodes,code),0); changed=True
+   for code in sorted(wanted_buttons-gyro_active_buttons):
+    gyro_device.write(ecodes.EV_KEY,getattr(ecodes,code),1); changed=True
+   if changed: gyro_device.syn()
+   gyro_active_buttons=wanted_buttons
+   gyro_previous_buttons=physical
    samples=packet.get('imu') or []
    valid=[s for s in samples if isinstance(s.get('gyro'),list) and len(s['gyro'])==3 and isinstance(s.get('t'),(int,float))]
    if not valid: return
@@ -634,6 +649,11 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/settings':
    old=read_json(SETTINGS,DEFAULTS); old.update(data)
    air=old.get('air_mouse',{})
+   mouse_buttons=air.get('mouse_buttons',{'trigger':'BTN_LEFT','click':'BTN_RIGHT'})
+   if not isinstance(mouse_buttons,dict) or any(name not in ('trigger','click','home','back','vol_up','vol_down') or code not in ('BTN_LEFT','BTN_RIGHT','BTN_MIDDLE','DISABLED') for name,code in mouse_buttons.items()):
+    self.send_json({'ok':False,'error':'Invalid air-mouse button mapping'},400); return
+   air['mouse_buttons']=mouse_buttons
+
    if not isinstance(air,dict): self.send_json({'ok':False,'error':'air_mouse must be an object'},400); return
    try:
     air['enabled']=bool(air.get('enabled',False))
