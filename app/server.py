@@ -100,7 +100,7 @@ def _gyro_output_update(snapshot):
    smoothing_value=float(tune.get('smoothing',0.15))
    smoothing=0.15 if abs(smoothing_value-0.55)<0.0001 else max(0.0,min(0.95,smoothing_value))
    deadzone_value=float(tune.get('deadzone',4.0))
-   deadzone=4.0 if abs(deadzone_value-18.0)<0.0001 else max(0.0,min(80.0,deadzone_value))
+   deadzone=12.0 if abs(deadzone_value-4.0)<0.0001 or abs(deadzone_value-18.0)<0.0001 else max(0.0,min(80.0,deadzone_value))
    # Yaw (Z) drives horizontal movement; pitch (X) drives vertical.
    raw=[avg[2]-float(offset.get('z',0)), avg[0]-float(offset.get('x',0))]
    target=[]
@@ -243,7 +243,7 @@ DEFAULTS = {
  'mappings': {'trigger':'BTN_LEFT','touchpad_click':'BTN_RIGHT','home':'KEY_LEFTMETA',
               'back':'KEY_BACK','volume_up':'KEY_VOLUMEUP','volume_down':'KEY_VOLUMEDOWN'},
  'advanced': {'status_port':8765,'autostart':False,'verbose':False},
- 'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.15,'deadzone':4.0,'invert_x':False,'invert_y':False},
+ 'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'invert_x':False,'invert_y':False},
  'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
 }
 
@@ -454,7 +454,11 @@ class Handler(BaseHTTPRequestHandler):
    result={'samples':len(samples),'updated':int(time.time())}
    try:
     for field in fields:
-     axes=('x','y','z'); vals={axis:sum(float(item[field][axis]) for item in samples)/len(samples) for axis in axes}
+     axes=('x','y','z'); vals={}
+     for axis in axes:
+      ordered=sorted(float(item[field][axis]) for item in samples)
+      mid=len(ordered)//2
+      vals[axis]=ordered[mid] if len(ordered)%2 else (ordered[mid-1]+ordered[mid])/2
      if any(abs(v)>32768 for v in vals.values()): raise ValueError('Sensor sample outside signed 16-bit range')
      result[field.replace('_raw','_offset')]=vals
    except (KeyError,TypeError,ValueError,ZeroDivisionError) as exc: self.send_json({'ok':False,'error':f'Invalid calibration samples: {exc}'},400); return
