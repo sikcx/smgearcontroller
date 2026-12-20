@@ -32,6 +32,19 @@ This document is the implementation checklist for the expanded control centre. A
 - [ ] Mouse button mapping and click/hold actions, with a clear emergency disable.
 - [ ] Motion pause toggle and global hotkey, where desktop permissions allow it.
 
+## Keyboard and shortcut engine
+
+- [x] Virtual keyboard output through a separate Linux uinput device.
+- [x] Allowlisted letters, digits, function keys, navigation, modifiers, media keys and punctuation.
+- [x] Bind trigger, touchpad click, home, back and volume buttons independently.
+- [x] Hold key and multi-key shortcut chords such as Ctrl+C and Alt+Tab.
+- [x] Per-button Hold, Tap, Double-tap, Long press, Toggle and Hold + repeat modes.
+- [x] One-click common shortcut presets and clear-all control.
+- [x] Live output status and active-key visibility.
+- [x] Emergency release with a safety latch that waits for all physical buttons to be released.
+- [ ] Verify every button name and timing behaviour against live ET-YO324 packets on CachyOS.
+- [ ] Add user-defined multi-step text/macros after reliable key timing and layout selection are tested.
+
 ## Controller input suite
 
 - [ ] Complete physical button event viewer with press/release timestamps.
