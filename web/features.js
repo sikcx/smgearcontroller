@@ -55,7 +55,7 @@ async function loadKeyboardBindings(){
  try{
   const cfg=await (await fetch('/api/settings')).json(), k=cfg.keyboard||{};
   byId('keyboardEnabled').checked=!!k.enabled;
-  for(const name of KEYBOARD_BUTTONS)byId('kb_'+name).value=(k.bindings?.[name]||[]).join('+');
+  for(const name of KEYBOARD_BUTTONS){byId('kb_'+name).value=(k.bindings?.[name]||[]).join('+');byId('kbmode_'+name).value=k.behavior?.[name]||'hold'}
   byId('keyboardState').textContent='Settings loaded. Enable output then save.';
  }catch(e){byId('keyboardState').textContent=e.message}
 }
@@ -69,7 +69,8 @@ async function saveKeyboardBindings(){
  }
  try{
   const current=await (await fetch('/api/settings')).json();
-  current.keyboard={enabled:byId('keyboardEnabled').checked,bindings};
+  const behavior={};for(const name of KEYBOARD_BUTTONS)behavior[name]=byId('kbmode_'+name).value;
+  current.keyboard={enabled:byId('keyboardEnabled').checked,bindings,behavior};
   const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(current)});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Save failed');
   byId('keyboardState').textContent='Saved. '+(current.keyboard.enabled?'Keyboard output enabled.':'Keyboard output disabled.');
