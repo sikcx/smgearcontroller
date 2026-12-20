@@ -2,6 +2,12 @@
 
 Target: Samsung Gear VR Controller **ET-YO324 / SM-R324**, CachyOS Linux.
 
+## Latest daemon telemetry integration
+
+The dashboard now consumes the upstream `vrcontroller` daemon's local Server-Sent Events endpoint at `http://127.0.0.1:8765/events`. It does not open a second BLE connection. The dashboard backend mirrors the daemon snapshot, normalizes its IMU/touch/button data for the existing visualizations, and keeps a bounded 600-packet in-memory history. The sensor page, calibration capture and recorder now use this shared stream.
+
+The upstream daemon remains responsible for BLE pairing, connection, stream-start commands, keepalive and uinput events. The dashboard's former direct BLE session remains in the code for reference but is no longer used by the sensor page or recorder. The daemon status page is still available at `http://127.0.0.1:8765/`.
+
 ## Current repository state
 
 The repository contains a Python localhost dashboard, a responsive web interface, CachyOS install/launch scripts, ET-YO324 protocol research notes, offline smoke tests and a GitHub Actions workflow. The app wraps the existing upstream `vrcontroller` daemon; it is not a standalone driver.
@@ -14,15 +20,15 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Passive BLE discovery via Bleak, including RSSI, advertised service UUIDs and likely-controller matching; `bluetoothctl` fallback remains available.
 - Explicit opt-in BLE GATT connection and notification subscription to the documented data characteristic; no vendor writes or stream-start commands are sent.
 - Local telemetry API and raw notification panel, with packet count, provisional battery/button/touch fields and decoder output.
-- Daemon status-page reachability check and status excerpt.
+- Daemon status-page reachability check, status excerpt and live SSE telemetry bridge (no duplicate BLE connection).
 - TOML config read/write.
 - Saved dashboard mapping profiles for six controller inputs (stored locally, not applied to upstream daemon).
 - Stationary raw IMU baseline capture and persisted accelerometer/gyroscope reference offsets (not applied to daemon).
 - Gyro sensitivity/smoothing/axis-inversion preview using raw unitless samples; no OS pointer events.
 - Physical button-state monitor and gamepad layout/deadzone preferences; no virtual uinput device is created.
 - System diagnostics for Python, Bleak, bluetoothctl, /dev/uinput and daemon reachability.
-- Bounded 600-packet in-memory BLE history with packet rate, session uptime and history API.
-- Telemetry recorder page with raw gyro trend chart, button transition timeline and JSON/CSV capture export.
+- Bounded 600-packet in-memory history mirrored from the upstream daemon SSE stream, with packet rate and session uptime.
+- Telemetry recorder page with raw gyro trend chart, button transition timeline and JSON/CSV capture export, sourced from the upstream daemon.
 - Raw touchpad-byte position preview and BLE packet-rate/session-uptime indicators.
 - Full settings/profile/calibration/daemon-config JSON backup and restore.
 - Dashboard preference/profile persistence.
@@ -37,7 +43,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 ### Not implemented or not verified
 
 - Automatic BLE reconnect and robust connection lifecycle handling.
-- Hardware validation of the direct BLE connection and notification stream.
+- Physical end-to-end validation of the new upstream SSE bridge on the user's machine.
 - Verified touchpad coordinate packing and calibrated IMU physical units.
 - Gyro orientation/air-mouse OS pointer output (only a raw preview exists).
 - Virtual gamepad device and uinput event output.
