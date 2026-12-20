@@ -18,7 +18,8 @@ The dashboard includes:
 
 - Start, stop, restart, enable and disable the `vrcontroller` systemd **user** service.
 - Invoke the upstream `vrcontroller pair` command.
-- Scan nearby devices using `bluetoothctl`.
+- Scan nearby BLE devices with Bleak, show RSSI/service UUID metadata, and flag likely ET-YO324 matches using its documented service UUID/name hints.
+- Fall back to `bluetoothctl` scanning when the Bleak backend is unavailable.
 - Check whether the upstream status page responds at `http://127.0.0.1:8765/`.
 - View recent `vrcontroller` journal entries.
 - Read and edit `~/.config/vrcontroller/config.toml`.
@@ -28,6 +29,7 @@ The dashboard includes:
 
 ## Important limitations
 
+- BLE discovery is passive only: it does not connect, pair, write GATT commands or receive controller notifications.
 - The dashboard does not yet receive live BLE notifications. A provisional packet decoder exists as a library module, but it has not been checked against real controller captures.
 - The sensor page does not yet receive structured live coordinates or IMU values.
 - Air-mouse output, uinput virtual gamepad, live mapping application, calibration workflow and SteamVR/OpenXR integration are not implemented.
@@ -38,7 +40,9 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the milestone checklist and [ET-Y
 
 ## Install on CachyOS
 
-Requirements: Python 3.10+, BlueZ (`bluetoothctl`), and the upstream `vrcontroller` project or installed user service.
+Requirements: Python 3.10+, BlueZ (`bluetoothctl`), Bleak (installed by the CachyOS installer), and the upstream `vrcontroller` project or installed user service.
+
+The installer creates an isolated virtual environment under `~/.local/share/gearvr-control-center/.venv`; it does not install Python packages into the system interpreter.
 
 ```bash
 unzip gearvr-control-center-cachyos.zip
