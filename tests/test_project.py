@@ -30,9 +30,15 @@ class ProjectSmokeTests(unittest.TestCase):
         for page in (
             "page-overview", "page-bluetooth", "page-sensors",
             "page-mapping", "page-calibration", "page-airmouse",
-            "page-gamepad", "page-profiles", "page-config", "page-logs",
+            "page-gamepad", "page-profiles", "page-config", "page-logs", "page-diagnostics",
         ):
             self.assertIn(page, parser.pages)
+
+    def test_new_feature_apis_are_present(self):
+        source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+        self.assertIn("/api/calibration", source)
+        self.assertIn("/api/diagnostics", source)
+        self.assertIn("accelerometer_offset", source)
 
     def test_backend_is_localhost_only(self):
         source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
