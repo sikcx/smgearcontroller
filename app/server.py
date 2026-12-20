@@ -582,6 +582,8 @@ class Handler(BaseHTTPRequestHandler):
   if not file.resolve().is_relative_to(WEB.resolve()) or not file.is_file(): self.send_error(404); return
   data=file.read_bytes(); self.send_response(200); mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'}.get(file.suffix,'text/plain; charset=utf-8'); self.send_header('Content-Type',mime); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
  def do_POST(self):
+  global keyboard_suspended, keyboard_active_keys, keyboard_toggled_keys, keyboard_previous_buttons
+  global keyboard_device, gyro_device, gyro_active_buttons, gyro_last_timestamp, gyro_smooth, gyro_remainder
   path=urlparse(self.path).path
   try:
    length=int(self.headers.get('Content-Length','0'))
@@ -637,8 +639,37 @@ class Handler(BaseHTTPRequestHandler):
       result={'ok':False,'stdout':'','stderr':'No upstream Samsung-VR-Controller checkout was found. Set VRCONTROLLER_DIR to its folder.'}
    else: self.send_json({'ok':False,'error':'Unknown action'},400); return
    self.send_json(result); return
+  if path=='/api/output/emergency-stop':
+   settings=read_json(SETTINGS,DEFAULTS)
+   settings.setdefault('air_mouse',{})['enabled']=False
+   settings.setdefault('keyboard',{})['enabled']=False
+   write_json(SETTINGS,settings)
+   errors=[]
+   with gyro_output_lock:
+    try:
+     if gyro_device is not None:
+      from evdev import ecodes
+      for code in gyro_active_buttons:
+       if hasattr(ecodes,code): gyro_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+      gyro_device.syn(); gyro_device.close()
+     gyro_device=None; gyro_active_buttons=set(); gyro_last_timestamp=None
+     gyro_smooth=[0.0,0.0]; gyro_remainder=[0.0,0.0]
+     gyro_output.update(active=False,error=None,device=None)
+    except Exception as exc: errors.append('mouse: '+str(exc))
+   with keyboard_lock:
+    try:
+     if keyboard_device is not None:
+      from evdev import ecodes
+      for code in keyboard_active_keys | keyboard_toggled_keys:
+       if hasattr(ecodes,code): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+      keyboard_device.syn(); keyboard_device.close()
+     keyboard_device=None; keyboard_active_keys=set(); keyboard_toggled_keys=set()
+     keyboard_previous_buttons=set(); keyboard_suspended=True
+     keyboard_down_at.clear(); keyboard_last_tap.clear(); keyboard_long_fired.clear(); keyboard_last_repeat.clear()
+    except Exception as exc: errors.append('keyboard: '+str(exc))
+   self.send_json({'ok':not errors,'mouse_enabled':False,'keyboard_enabled':False,'keyboard_suspended':True,'errors':errors,'message':'Virtual mouse and keyboard disabled; held outputs released. Bluetooth daemon remains running.'},500 if errors else 200)
+   return
   if path=='/api/keyboard/release':
-   global keyboard_suspended, keyboard_active_keys, keyboard_toggled_keys, keyboard_previous_buttons
    with keyboard_lock:
     try:
      if keyboard_device is not None:
