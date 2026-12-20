@@ -58,7 +58,10 @@ def scan_worker():
  items=[]
  scan_mode='bleak'
  try:
-  from app.ble import scan_ble_sync
+  try:
+   from .ble import scan_ble_sync
+  except ImportError:
+   from ble import scan_ble_sync
   items=scan_ble_sync(timeout=7.0)
  except ImportError:
   scan_mode='bluetoothctl fallback (install requirements.txt for BLE metadata)'
