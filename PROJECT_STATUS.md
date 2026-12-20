@@ -16,6 +16,11 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Local telemetry API and raw notification panel, with packet count, provisional battery/button/touch fields and decoder output.
 - Daemon status-page reachability check and status excerpt.
 - TOML config read/write.
+- Saved dashboard mapping profiles for six controller inputs (stored locally, not applied to upstream daemon).
+- Stationary raw IMU baseline capture and persisted accelerometer/gyroscope reference offsets (not applied to daemon).
+- Gyro sensitivity/smoothing/axis-inversion preview using raw unitless samples; no OS pointer events.
+- Physical button-state monitor and gamepad layout/deadzone preferences; no virtual uinput device is created.
+- System diagnostics for Python, Bleak, bluetoothctl, /dev/uinput and daemon reachability.
 - Dashboard preference/profile persistence.
 - Recent daemon logs from journald or the dashboard-managed process log.
 - Local-only HTTP binding at `127.0.0.1:8766`.
@@ -30,10 +35,10 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Automatic BLE reconnect and robust connection lifecycle handling.
 - Hardware validation of the direct BLE connection and notification stream.
 - Verified touchpad coordinate packing and calibrated IMU physical units.
-- Gyro orientation/air-mouse output.
-- Virtual gamepad through uinput.
-- Live custom mapping application.
-- Calibration UI or calibration algorithm.
+- Gyro orientation/air-mouse OS pointer output (only a raw preview exists).
+- Virtual gamepad device and uinput event output.
+- Applying dashboard mapping profiles to the upstream daemon.
+- Applying saved calibration offsets to the live sensor stream; saved offsets are reference-only.
 - SteamVR/OpenVR/OpenXR integration.
 - Physical-controller end-to-end test on CachyOS.
 - Passing CI run has not yet been observed.
@@ -52,7 +57,7 @@ The sensor, calibration, air-mouse and gamepad pages are honest placeholders or 
 7. Validate all features against a physical ET-YO324 on CachyOS.
 8. Investigate VR runtime integration only after stable controller input is proven.
 
-## Validation status
+## Latest feature expansion (2026-12-20)\n\nAdded the diagnostics API/UI, raw IMU baseline capture, saved reference offsets, gyro tuning preview, physical button monitor, gamepad preference tester and dashboard-local mapping profiles. These features are implemented as local UI/API workflows but do not claim OS-level mouse/gamepad output or daemon remapping.\n\n## Validation status
 
 No physical ET-YO324 test has been performed by this repository's maintainers in this environment. Protocol details are attributed to external public references and must be checked against real hardware and firmware revisions.
 
