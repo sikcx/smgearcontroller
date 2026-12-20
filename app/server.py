@@ -74,7 +74,7 @@ def _gyro_output_update(snapshot):
   try:
    if gyro_device is None:
     from evdev import UInput, ecodes
-    gyro_device=UInput({ecodes.EV_REL:[ecodes.REL_X,ecodes.REL_Y]},name='Gear VR Gyro Air Mouse')
+    gyro_device=UInput({ecodes.EV_KEY:[ecodes.BTN_LEFT,ecodes.BTN_RIGHT,ecodes.BTN_MIDDLE],ecodes.EV_REL:[ecodes.REL_X,ecodes.REL_Y]},name='Gear VR Gyro Air Mouse')
     gyro_output.update(available=True,device=gyro_device.device.path if gyro_device.device else 'uinput',error=None)
    else:
     from evdev import ecodes
