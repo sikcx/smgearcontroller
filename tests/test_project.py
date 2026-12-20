@@ -1,0 +1,49 @@
+from html.parser import HTMLParser
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PageParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids = set()
+        self.pages = set()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if "id" in attrs:
+            self.ids.add(attrs["id"])
+        if tag == "section" and "page" in attrs.get("class", "").split():
+            self.pages.add(attrs.get("id"))
+
+
+class ProjectSmokeTests(unittest.TestCase):
+    def test_backend_compiles(self):
+        source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+        compile(source, "app/server.py", "exec")
+
+    def test_dashboard_contains_core_pages(self):
+        parser = PageParser()
+        parser.feed((ROOT / "web" / "index.html").read_text(encoding="utf-8"))
+        for page in (
+            "page-overview", "page-bluetooth", "page-sensors",
+            "page-mapping", "page-calibration", "page-airmouse",
+            "page-gamepad", "page-profiles", "page-config", "page-logs",
+        ):
+            self.assertIn(page, parser.pages)
+
+    def test_backend_is_localhost_only(self):
+        source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+        self.assertIn("ThreadingHTTPServer(('127.0.0.1',8766),Handler)", source)
+        self.assertNotIn("Access-Control-Allow-Origin", source)
+
+    def test_action_api_uses_fixed_allowlist(self):
+        source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+        self.assertIn("if action not in cmds", source)
+        self.assertIn("Request body too large", source)
+
+
+if __name__ == "__main__":
+    unittest.main()
