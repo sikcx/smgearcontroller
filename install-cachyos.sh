@@ -2,11 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 sudo pacman -S --needed python python-pip bluez bluez-utils
+mkdir -p "$HOME/.local/share/gearvr-control-center"
+cp -a app web requirements.txt launch.sh "$HOME/.local/share/gearvr-control-center/"
 python3 -m venv "$HOME/.local/share/gearvr-control-center/.venv"
 "$HOME/.local/share/gearvr-control-center/.venv/bin/pip" install -r "$HOME/.local/share/gearvr-control-center/requirements.txt"
 sudo systemctl enable --now bluetooth
-mkdir -p "$HOME/.local/share/gearvr-control-center"
-cp -a app web requirements.txt launch.sh "$HOME/.local/share/gearvr-control-center/"
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/gearvr-control-center" <<EOF
 #!/usr/bin/env bash
