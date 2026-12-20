@@ -103,3 +103,8 @@ The air-mouse calibration flow now reports per-axis gyroscope standard deviation
 ## Emergency output stop (2026-12-21)
 
 Added a dashboard emergency-stop control that disables virtual air-mouse and keyboard output, releases active virtual mouse buttons and keyboard keys, closes the virtual input devices, and suspends keyboard output until the controller buttons are released. It deliberately leaves the upstream Bluetooth daemon running. Runtime and physical-device validation remain pending.
+
+
+## Live stream watchdog (2026-12-21)
+
+Added read-only stream freshness metrics to the sensor analysis endpoint and Sensor Status page. The watchdog reports the age of the latest packet, packets received in the last ten seconds, and a simple live/delayed/stale/no-data state. Thresholds are descriptive (live up to 3 seconds, delayed up to 10 seconds, stale beyond 10 seconds). It does not initiate reconnects or create another BLE connection. Runtime and hardware validation remain pending.
