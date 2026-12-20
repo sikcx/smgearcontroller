@@ -155,6 +155,13 @@ async function refreshSensorAnalysis(){
   put('analysisInterval',d.timing?.interval_ms==null?'—':d.timing.interval_ms+' ms');
   put('analysisJitter',d.timing?.jitter_ms==null?'—':d.timing.jitter_ms+' ms');
   put('analysisGaps',d.timing?.gaps??0);
+  const stream=d.stream||{};
+  const age=stream.last_packet_age_s;
+  put('streamAge',age==null?'No packets':age.toFixed(1)+'s ago');
+  put('streamRecent',stream.packets_last_10s??0);
+  put('streamState',stream.state||'unknown');
+  const health=byId('streamHealth');
+  if(health){health.textContent=(stream.state||'unknown').toUpperCase();health.className='tag '+(stream.state==='live'?'green':stream.state==='stale'?'red':'')}
   const lines=[];
   for(const [field,axes] of Object.entries(d.axes||{})){
    lines.push(field.replace('_raw','').toUpperCase());
