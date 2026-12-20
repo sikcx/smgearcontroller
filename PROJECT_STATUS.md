@@ -19,12 +19,14 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Local-only HTTP binding at `127.0.0.1:8766`.
 - Removed wildcard CORS and bounded JSON POST bodies to 64 KiB.
 - Offline smoke tests for Python syntax, dashboard page presence and key API safety properties.
+- Provisional pure-Python 60-byte notification decoder returning raw IMU, magnetometer, touchpad, button and battery fields.
+- Synthetic packet tests for decoder length checks, signed sensor values, button masks and invalid battery values.
 - GitHub Actions workflow configured to run the smoke tests.
 
 ### Not implemented or not verified
 
 - Direct BLE transport and automatic reconnect.
-- A native ET-YO324 packet decoder in this repository.
+- A native ET-YO324 BLE transport and automatic reconnect.
 - Structured live touchpad, button, battery and IMU telemetry in the dashboard.
 - Gyro orientation/air-mouse output.
 - Virtual gamepad through uinput.
@@ -39,12 +41,13 @@ The sensor, calibration, air-mouse and gamepad pages are honest placeholders or 
 ## Next milestones
 
 1. Confirm the smoke-test workflow passes.
-2. Add a pure ET-YO324 packet decoder with recorded fixtures.
-3. Add a BLE transport layer with acknowledgement-aware streaming and reconnect handling.
-4. Expose structured telemetry to the dashboard.
-5. Implement gyro orientation and optional uinput output behind explicit enable/disable controls.
-6. Validate all features against a physical ET-YO324 on CachyOS.
-7. Investigate VR runtime integration only after stable controller input is proven.
+2. Capture real notifications from the target ET-YO324 firmware and compare them with the provisional decoder.
+3. Confirm field offsets, timestamp semantics, coordinate packing and sensor scales against captured packets.
+4. Add a BLE transport layer with acknowledgement-aware streaming and reconnect handling.
+5. Expose verified structured telemetry to the dashboard.
+6. Implement gyro orientation and optional uinput output behind explicit enable/disable controls.
+7. Validate all features against a physical ET-YO324 on CachyOS.
+8. Investigate VR runtime integration only after stable controller input is proven.
 
 ## Validation status
 
