@@ -67,6 +67,10 @@ The sensor page shows passive raw BLE notifications when a direct BLE session is
 7. Validate all features against a physical ET-YO324 on CachyOS.
 8. Investigate VR runtime integration only after stable controller input is proven.
 
+## Sensor analysis expansion (2026-12-21)
+
+Added a rolling sensor-analysis API and live Sensor Status panel. It summarizes up to 180 recent packets with per-axis sample count, mean, standard deviation, minimum and maximum for gyroscope, accelerometer and magnetometer raw counts. It also estimates packet interval, timing jitter and large gaps. These are descriptive raw-count statistics only; they do not claim calibrated units or verified stationary detection. Physical-device validation remains outstanding.
+
 ## Latest feature expansion (2026-12-20)\n\nAdded the diagnostics API/UI, raw IMU baseline capture, saved reference offsets, gyro tuning preview, physical button monitor, gamepad preference tester, dashboard-local mapping profiles, bounded telemetry history, packet-rate statistics, a gyro trend chart, button event timeline, JSON/CSV capture export and full settings backup/restore. These features are implemented as local UI/API workflows but do not claim OS-level mouse/gamepad output or daemon remapping.\n\n## Latest feature expansion (2026-12-21)
 
 The full-control-suite branch now includes expanded runtime diagnostics: Python evdev availability, /dev/uinput node permissions, input-group membership, systemd user support, live controller-stream freshness, gyro output state and keyboard output state. The Diagnostics page also has a one-click JSON bundle export containing system checks, stream summary and up to 120 recent sensor/button samples. Bluetooth addresses and device identifiers are intentionally excluded from the bundle.
