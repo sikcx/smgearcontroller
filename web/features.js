@@ -145,3 +145,38 @@ async function refreshSensorAnalysis(){
  }catch(e){const el=byId('analysisAxes');if(el)el.textContent='Analysis unavailable: '+e.message}
 }
 setInterval(()=>{if(byId('page-sensors')?.classList.contains('active'))refreshSensorAnalysis()},4000);
+
+
+// Live controller activity radar: derives press edges from the shared daemon history.
+let activityLastAt=0, activityLastButtons={}, activityEvents=[];
+async function refreshInputActivity(){
+ try{
+  const r=await fetch('/api/upstream/history',{cache:'no-store'}),d=await r.json();
+  const items=d.history||[], now=Date.now()/1000, cutoff=now-30;
+  for(const item of items){
+   const at=Number(item.at)||0;if(at<=activityLastAt)continue;
+   activityLastAt=Math.max(activityLastAt,at);
+   const buttons=item.telemetry?.buttons||{};
+   for(const [name,pressed] of Object.entries(buttons)){
+    const was=activityLastButtons[name];
+    if(pressed===true&&was!==true)activityEvents.push({at,name});
+    activityLastButtons[name]=pressed===true;
+   }
+  }
+  activityEvents=activityEvents.filter(e=>e.at>=cutoff).slice(-300);
+  const counts={};for(const e of activityEvents)counts[e.name]=(counts[e.name]||0)+1;
+  const ranked=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
+  const held=Object.entries(activityLastButtons).filter(([,v])=>v).map(([k])=>k);
+  const last=activityEvents[activityEvents.length-1];
+  const put=(id,value)=>{const el=byId(id);if(el)el.textContent=value};
+  put('activityPresses',activityEvents.length);
+  put('activityTop',ranked[0]?.[0]?.replace(/_/g,' ')||'—');
+  put('activityLast',last?Math.max(0,Math.round(now-last.at))+'s ago':'—');
+  put('activityHeld',held.length);
+  put('activityState',items.length?'Live history':'Waiting for packets');
+  const el=byId('activityButtons');
+  if(el)el.innerHTML=ranked.length?ranked.map(([name,n])=>'<div class="device"><b>'+name.replace(/_/g,' ')+'</b><span class="tag">'+n+' presses / 30s</span><span class="tiny">'+Math.round(n/Math.max(1,activityEvents.length)*100)+'%</span></div>').join(''):'<span class="tiny">No button presses in the last 30 seconds.</span>';
+ }catch(e){putActivityError(e.message)}
+}
+function putActivityError(message){const el=byId('activityState');if(el)el.textContent='Unavailable: '+message}
+setInterval(()=>{if(byId('page-sensors')?.classList.contains('active'))refreshInputActivity()},1000);
