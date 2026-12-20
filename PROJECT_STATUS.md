@@ -23,6 +23,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - System diagnostics for Python, Bleak, bluetoothctl, /dev/uinput and daemon reachability.
 - Bounded 600-packet in-memory BLE history with packet rate, session uptime and history API.
 - Telemetry recorder page with raw gyro trend chart, button transition timeline and JSON/CSV capture export.
+- Raw touchpad-byte position preview and BLE packet-rate/session-uptime indicators.
 - Full settings/profile/calibration/daemon-config JSON backup and restore.
 - Dashboard preference/profile persistence.
 - Recent daemon logs from journald or the dashboard-managed process log.
@@ -47,7 +48,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Passing CI run has not yet been observed.
 - BLE discovery has not been tested with the user's physical controller or all CachyOS Bluetooth adapter backends.
 
-The sensor, calibration, air-mouse and gamepad pages are honest placeholders or links to upstream status information, not completed features. See `docs/ET-YO324-PROTOCOL-NOTES.md` for public protocol research and the proposed implementation sequence.
+The sensor page shows passive raw BLE notifications when a direct BLE session is connected. Calibration offsets are reference-only; air-mouse and gamepad pages remain tuning/monitoring tools without OS-level event injection. See `docs/ET-YO324-PROTOCOL-NOTES.md` for public protocol research and the proposed implementation sequence.
 
 ## Next milestones
 
