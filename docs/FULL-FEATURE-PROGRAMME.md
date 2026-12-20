@@ -71,7 +71,8 @@ This document is the implementation checklist for the expanded control centre. A
 ## Sensor laboratory and diagnostics
 
 - [ ] Live three-axis accelerometer, gyroscope and magnetometer plots.
-- [ ] Noise-floor and stationary-stability measurements.
+- [x] Rolling raw-count noise/stability statistics (mean, standard deviation, min/max per axis).
+- [x] Packet interval, timing jitter and gap estimates over a bounded rolling window.
 - [ ] Sensor range, saturation and timestamp diagnostics.
 - [ ] Packet-rate, gaps, stale-stream detection and latency estimates.
 - [ ] Raw packet hex/field inspector with decoder-version annotation.
@@ -144,3 +145,11 @@ Only mark a feature complete after its code, tests and required hardware validat
 - [x] Live checks for Python evdev, `/dev/uinput` permissions, input-group membership, systemd user support, controller stream freshness, gyro output and virtual keyboard state.
 - [x] One-click diagnostic bundle export with recent packet samples and no Bluetooth address/device identifiers.
 - [ ] Validate the expanded diagnostics and exported bundle on CachyOS with the physical ET-YO324.
+
+
+## Sensor analysis expansion
+
+- [x] Live rolling analysis for gyroscope, accelerometer and magnetometer raw counts.
+- [x] Per-axis sample count, mean, standard deviation, minimum and maximum.
+- [x] Packet interval, timing jitter and gap estimates; all outputs remain explicitly uncalibrated.
+- [ ] Compare stationary noise windows across repeated calibration sessions on physical hardware.
