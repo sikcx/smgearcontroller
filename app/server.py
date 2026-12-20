@@ -492,7 +492,16 @@ class Handler(BaseHTTPRequestHandler):
    return
   if path=='/api/sensors/analysis':
    with upstream_lock: items=list(upstream_history[-180:])
-   result={'samples':len(items),'axes':{},'timing':{'interval_ms':None,'jitter_ms':None,'gaps':0},'note':'Statistics are descriptive raw-count measurements, not calibrated physical units.'}
+   now=time.time()
+   times=[float(item.get('at',0)) for item in items if isinstance(item.get('at'),(int,float)) and float(item.get('at',0))>0]
+   last_at=max(times) if times else None
+   age=max(0.0,now-last_at) if last_at is not None else None
+   recent=sum(1 for stamp in times if now-10<=stamp<=now+1)
+   stream_state='no data' if age is None else ('live' if age<=3 else ('delayed' if age<=10 else 'stale'))
+   result={'samples':len(items),'axes':{},'timing':{'interval_ms':None,'jitter_ms':None,'gaps':0},
+           'stream':{'state':stream_state,'last_packet_age_s':round(age,2) if age is not None else None,
+                     'packets_last_10s':recent,'last_packet_at':last_at},
+           'note':'Statistics are descriptive raw-count measurements, not calibrated physical units.'}
    for field in ('gyroscope_raw','accelerometer_raw','magnetometer_raw'):
     values={axis:[] for axis in ('x','y','z')}
     for item in items:
