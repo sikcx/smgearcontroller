@@ -498,10 +498,33 @@ class Handler(BaseHTTPRequestHandler):
    age=max(0.0,now-last_at) if last_at is not None else None
    recent=sum(1 for stamp in times if now-10<=stamp<=now+1)
    stream_state='no data' if age is None else ('live' if age<=3 else ('delayed' if age<=10 else 'stale'))
+   # Estimate stationary gyro bias from the recent raw window. This is a diagnostic
+   # only: raw units are not converted and this estimate is not silently applied.
+   gyro_axes={axis:[] for axis in ('x','y','z')}
+   for item in items:
+    sample=((item.get('telemetry') or {}).get('samples') or [{}])[0]
+    gyro=sample.get('gyroscope_raw') if isinstance(sample,dict) else None
+    if isinstance(gyro,dict):
+     for axis in gyro_axes:
+      try:
+       value=float(gyro.get(axis))
+       if math.isfinite(value): gyro_axes[axis].append(value)
+      except (TypeError,ValueError): pass
+   gyro_bias={}
+   for axis,nums in gyro_axes.items():
+    if nums:
+     mean=sum(nums)/len(nums)
+     sigma=math.sqrt(sum((v-mean)**2 for v in nums)/len(nums))
+     gyro_bias[axis]={'mean':round(mean,2),'noise_sigma':round(sigma,2),'n':len(nums)}
+   bias_values=[v['mean'] for v in gyro_bias.values()]
+   bias_magnitude=math.sqrt(sum(v*v for v in bias_values)) if len(bias_values)==3 else None
+   gyro_quality='insufficient data' if len(gyro_bias)<3 or min((v['n'] for v in gyro_bias.values()),default=0)<12 else ('quiet' if max(v['noise_sigma'] for v in gyro_bias.values())<8 else 'noisy')
    result={'samples':len(items),'axes':{},'timing':{'interval_ms':None,'jitter_ms':None,'gaps':0},
            'stream':{'state':stream_state,'last_packet_age_s':round(age,2) if age is not None else None,
                      'packets_last_10s':recent,'last_packet_at':last_at},
-           'note':'Statistics are descriptive raw-count measurements, not calibrated physical units.'}
+           'gyro_health':{'quality':gyro_quality,'bias_magnitude_raw':round(bias_magnitude,2) if bias_magnitude is not None else None,
+                          'axes':gyro_bias,'window_samples':len(items)},
+           'note':'Statistics are descriptive raw-count measurements, not calibrated physical units. Gyro bias is an observed rolling mean, not an automatic correction.'}
    for field in ('gyroscope_raw','accelerometer_raw','magnetometer_raw'):
     values={axis:[] for axis in ('x','y','z')}
     for item in items:
