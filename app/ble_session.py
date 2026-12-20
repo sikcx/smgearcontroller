@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from collections import deque
 from typing import Any
 
 try:
@@ -32,6 +33,8 @@ class BleSession:
         self._packet_count = 0
         self._last_packet_at: float | None = None
         self._last_telemetry: dict[str, Any] | None = None
+        self._history: deque[dict[str, Any]] = deque(maxlen=600)
+        self._connected_at: float | None = None
 
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
         with self._lock:
@@ -81,6 +84,8 @@ class BleSession:
             self._packet_count = 0
             self._last_telemetry = None
             self._last_packet_at = None
+            self._connected_at = None
+            self._history.clear()
 
         def disconnected(_client: Any) -> None:
             with self._lock:
@@ -98,6 +103,7 @@ class BleSession:
                 self._client = client
                 self._address = address
                 self._state = "connected_listening"
+                self._connected_at = time.time()
             return self.snapshot()
         except Exception as exc:
             try:
@@ -119,6 +125,7 @@ class BleSession:
                 self._packet_count += 1
                 self._last_packet_at = time.time()
                 self._last_telemetry = decoded
+                self._history.append({'at': self._last_packet_at, 'telemetry': decoded})
                 self._error = None
         except Exception as exc:
             with self._lock:
@@ -149,6 +156,13 @@ class BleSession:
                     self._client = None
                     self._address = None
                     self._state = "disconnected"
+                    self._connected_at = None
+                    self._connected_at = None
+
+    def history(self, limit: int = 300) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 600))
+        with self._lock:
+            return list(self._history)[-limit:]
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -161,6 +175,10 @@ class BleSession:
                 "error": self._error,
                 "writes_sent": 0,
                 "stream_start_command_sent": False,
+                "connected_at": self._connected_at,
+                "uptime_seconds": max(0, time.time() - self._connected_at) if self._connected_at else 0,
+                "packets_per_second": (self._packet_count / max(1, time.time() - self._connected_at)) if self._connected_at else 0,
+                "history_size": len(self._history),
             }
 
 
