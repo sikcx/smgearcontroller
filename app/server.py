@@ -106,6 +106,7 @@ def _keyboard_output_update(snapshot):
     codes=[getattr(ecodes,name) for name in sorted(KEYBOARD_ALLOWED) if hasattr(ecodes,name)]
     keyboard_device=UInput({ecodes.EV_KEY:codes},name='Gear VR Keyboard')
    tap_events=[]
+   repeat_sent=False
    hold_keys=set()
    for button in KEYBOARD_BUTTONS:
     is_down=button in pressed
@@ -134,6 +135,7 @@ def _keyboard_output_update(snapshot):
        if now-last>=0.45 and now-keyboard_down_at.get(button,now)>=0.45:
         keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),2)
         keyboard_last_repeat[(button,code)]=now
+        repeat_sent=True
     if was_down and not is_down:
      keyboard_down_at.pop(button,None); keyboard_long_fired.discard(button)
      for key in list(keyboard_last_repeat):
@@ -143,12 +145,13 @@ def _keyboard_output_update(snapshot):
     keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
    for code in sorted(wanted-keyboard_active_keys):
     keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),1)
-   if wanted != keyboard_active_keys: keyboard_device.syn()
+   if wanted != keyboard_active_keys or repeat_sent: keyboard_device.syn()
    for combo in tap_events:
-    for code in sorted(combo): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),1)
-    keyboard_device.syn()
-    for code in sorted(combo): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
-    keyboard_device.syn()
+    tap_keys=sorted(set(combo)-keyboard_active_keys)
+    for code in tap_keys: keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),1)
+    if tap_keys: keyboard_device.syn()
+    for code in tap_keys: keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+    if tap_keys: keyboard_device.syn()
    keyboard_active_keys=wanted
    keyboard_previous_buttons=pressed
   except Exception as exc:
