@@ -181,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/calibration': self.send_json(read_json(CALIBRATION,{'samples':0,'accelerometer_offset':None,'gyroscope_offset':None,'updated':None})); return
   if path=='/api/diagnostics':
    checks={}
-   for name,cmd in [('bluetoothctl',['bluetoothctl','--version']),('uinput',['sh','-c','test -c /dev/uinput']),('python',['python3','--version'])]:
+   for name,cmd in [('bluetoothctl',['bluetoothctl','--version']),('uinput',['test','-c','/dev/uinput']),('python',['python3','--version'])]:
     checks[name]=run(cmd,timeout=3)
    try:
     import bleak
@@ -236,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
    self.send_json({'ok':True,'message':'Bluetooth scan started'}); return
   if path=='/api/action':
    action=data.get('action')
+   cmds={'start','stop','restart','enable','disable','pair'}
+   if action not in cmds: self.send_json({'ok':False,'error':'Unknown action'},400); return
    if action=='start': result=start_daemon()
    elif action=='stop': result=stop_daemon()
    elif action=='restart':
