@@ -56,6 +56,7 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("keyboard_last_tap", source)
         self.assertIn("allowed_behaviors", source)
         self.assertIn("keyboard_toggled_keys", source)
+        self.assertIn("if keyboard_device is not None:", source)
         self.assertIn("Unknown controller button", source)
 
     def test_backend_is_localhost_only(self):
