@@ -96,9 +96,9 @@ def _gyro_output_update(snapshot):
    calibration=read_json(CALIBRATION,{})
    offset=calibration.get('gyroscope_offset') or {}
    tune=settings
-   sensitivity=max(0.05,min(2.5,float(tune.get('sensitivity',0.7))))
-   smoothing=max(0.0,min(0.95,float(tune.get('smoothing',0.55))))
-   deadzone=max(2.0,min(80.0,float(tune.get('deadzone',18.0))))
+   sensitivity=max(0.05,min(10.0,float(tune.get('sensitivity',1.0))))
+   smoothing=max(0.0,min(0.95,float(tune.get('smoothing',0.15))))
+   deadzone=max(0.0,min(80.0,float(tune.get('deadzone',4.0))))
    # Yaw (Z) drives horizontal movement; pitch (X) drives vertical.
    raw=[avg[2]-float(offset.get('z',0)), avg[0]-float(offset.get('x',0))]
    target=[]
@@ -108,7 +108,7 @@ def _gyro_output_update(snapshot):
    k=1.0-smoothing
    gyro_smooth=[gyro_smooth[i]+k*(target[i]-gyro_smooth[i]) for i in range(2)]
    # Integrate angular-rate counts over the real controller sample interval.
-   scale=0.15*sensitivity
+   scale=1.5*sensitivity
    dx=gyro_smooth[0]*dt*scale*(-1 if tune.get('invert_x') else 1)
    dy=gyro_smooth[1]*dt*scale*(-1 if tune.get('invert_y') else 1)
    out=[]
@@ -241,7 +241,7 @@ DEFAULTS = {
  'mappings': {'trigger':'BTN_LEFT','touchpad_click':'BTN_RIGHT','home':'KEY_LEFTMETA',
               'back':'KEY_BACK','volume_up':'KEY_VOLUMEUP','volume_down':'KEY_VOLUMEDOWN'},
  'advanced': {'status_port':8765,'autostart':False,'verbose':False},
- 'air_mouse': {'enabled':False,'sensitivity':0.7,'smoothing':0.55,'deadzone':18.0,'invert_x':False,'invert_y':False},
+ 'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.15,'deadzone':4.0,'invert_x':False,'invert_y':False},
  'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
 }
 
