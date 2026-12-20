@@ -103,6 +103,13 @@ class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
   path=urlparse(self.path).path
   if path=='/api/status': self.send_json(status()); return
+  if path=='/api/telemetry':
+   try:
+    try: from .ble_session import session
+    except ImportError: from ble_session import session
+    self.send_json(session.snapshot())
+   except Exception as e: self.send_json({'state':'unavailable','error':str(e)},503)
+   return
   if path=='/api/settings': self.send_json(read_json(SETTINGS,DEFAULTS)); return
   if path=='/api/profiles': self.send_json(read_json(PROFILES,{'Default':DEFAULTS})); return
   if path=='/api/devices':
@@ -122,6 +129,26 @@ class Handler(BaseHTTPRequestHandler):
    data=json.loads(self.rfile.read(length) or b'{}')
    if not isinstance(data,dict): raise ValueError('JSON body must be an object')
   except Exception: self.send_json({'ok':False,'error':'Invalid JSON'},400); return
+  if path=='/api/connect':
+   address=str(data.get('address','')).strip()
+   if not re.fullmatch(r'[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}',address):
+    self.send_json({'ok':False,'error':'Invalid Bluetooth MAC address'},400); return
+   try:
+    try: from .ble_session import session
+    except ImportError: from ble_session import session
+    self.send_json({'ok':True,'session':session.connect(address)})
+   except ImportError:
+    self.send_json({'ok':False,'error':'Bleak is not installed. Run the project installer.'},503)
+   except Exception as e:
+    self.send_json({'ok':False,'error':str(e),'session':session.snapshot()},502)
+   return
+  if path=='/api/disconnect':
+   try:
+    try: from .ble_session import session
+    except ImportError: from ble_session import session
+    self.send_json({'ok':True,'session':session.disconnect()})
+   except Exception as e: self.send_json({'ok':False,'error':str(e)},500)
+   return
   if path=='/api/scan':
    with lock:
     if not scan_cache['scanning']: threading.Thread(target=scan_worker,daemon=True).start()
