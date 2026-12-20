@@ -58,7 +58,7 @@ def upstream_normalise(snapshot):
          'raw':packet.get('raw'),'battery_percent':snapshot.get('battery') if isinstance(snapshot.get('battery'),int) and 0<=snapshot.get('battery')<=100 else None}
 
 def _gyro_output_update(snapshot):
- """Optionally turn upstream gyro samples into relative mouse events."""
+ """Convert fresh, calibrated upstream IMU samples into relative pointer events."""
  global gyro_device, gyro_last_timestamp, gyro_smooth, gyro_remainder
  settings=read_json(SETTINGS,DEFAULTS).get('air_mouse',{})
  enabled=bool(settings.get('enabled',False))
@@ -80,38 +80,43 @@ def _gyro_output_update(snapshot):
     from evdev import ecodes
    packet=snapshot.get('packet') or {}
    samples=packet.get('imu') or []
-   if not samples: return
-   valid=[s for s in samples if isinstance(s.get('gyro'),list) and len(s['gyro'])==3]
+   valid=[s for s in samples if isinstance(s.get('gyro'),list) and len(s['gyro'])==3 and isinstance(s.get('t'),(int,float))]
    if not valid: return
-   timestamp=int(valid[-1].get('t',0))
-   if not timestamp: return
+   timestamp=int(valid[-1]['t']) & 0xFFFFFFFF
    if gyro_last_timestamp is None:
     gyro_last_timestamp=timestamp
     gyro_output.update(active=True,error=None)
     return
-   dt=(timestamp-gyro_last_timestamp)/1000000.0
+   # The controller timestamp is a wrapping ~1 MHz counter.
+   ticks=(timestamp-gyro_last_timestamp) & 0xFFFFFFFF
    gyro_last_timestamp=timestamp
-   if dt<=0 or dt>0.15: return
+   dt=ticks/1000000.0
+   if dt<0.002 or dt>0.12: return
    avg=[sum(float(s['gyro'][i]) for s in valid)/len(valid) for i in range(3)]
    calibration=read_json(CALIBRATION,{})
    offset=calibration.get('gyroscope_offset') or {}
    tune=settings
-   sensitivity=max(0.1,min(5.0,float(tune.get('sensitivity',1.0))))
-   smoothing=max(0.0,min(0.95,float(tune.get('smoothing',0.35))))
-   # Controller yaw (Z) drives horizontal movement; pitch (X) drives vertical.
+   sensitivity=max(0.05,min(2.5,float(tune.get('sensitivity',0.7))))
+   smoothing=max(0.0,min(0.95,float(tune.get('smoothing',0.55))))
+   deadzone=max(2.0,min(80.0,float(tune.get('deadzone',18.0))))
+   # Yaw (Z) drives horizontal movement; pitch (X) drives vertical.
    raw=[avg[2]-float(offset.get('z',0)), avg[0]-float(offset.get('x',0))]
-   deadzone=12.0
    target=[]
    for value in raw:
-    target.append(0.0 if abs(value)<deadzone else value)
+    value=max(-2500.0,min(2500.0,value))
+    target.append(0.0 if abs(value)<deadzone else value-(deadzone if value>0 else -deadzone))
    k=1.0-smoothing
    gyro_smooth=[gyro_smooth[i]+k*(target[i]-gyro_smooth[i]) for i in range(2)]
-   scale=0.004*sensitivity
+   # Integrate angular-rate counts over the real controller sample interval.
+   scale=0.025*sensitivity
    dx=gyro_smooth[0]*dt*scale*(-1 if tune.get('invert_x') else 1)
    dy=gyro_smooth[1]*dt*scale*(-1 if tune.get('invert_y') else 1)
    out=[]
    for i,value in enumerate((dx,dy)):
-    total=value+gyro_remainder[i]; whole=int(total); gyro_remainder[i]=total-whole; out.append(whole)
+    total=value+gyro_remainder[i]
+    whole=int(total)
+    gyro_remainder[i]=total-whole
+    out.append(whole)
    if out[0] or out[1]:
     gyro_device.write(ecodes.EV_REL,ecodes.REL_X,out[0])
     gyro_device.write(ecodes.EV_REL,ecodes.REL_Y,out[1])
@@ -236,7 +241,7 @@ DEFAULTS = {
  'mappings': {'trigger':'BTN_LEFT','touchpad_click':'BTN_RIGHT','home':'KEY_LEFTMETA',
               'back':'KEY_BACK','volume_up':'KEY_VOLUMEUP','volume_down':'KEY_VOLUMEDOWN'},
  'advanced': {'status_port':8765,'autostart':False,'verbose':False},
- 'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.35,'invert_x':False,'invert_y':False},
+ 'air_mouse': {'enabled':False,'sensitivity':0.7,'smoothing':0.55,'deadzone':18.0,'invert_x':False,'invert_y':False},
  'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
 }
 
