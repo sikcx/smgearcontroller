@@ -81,7 +81,7 @@ auto_pair = true
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def send_json(self,obj,code=200):
-  raw=json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(raw))); self.send_header('Access-Control-Allow-Origin','*'); self.end_headers(); self.wfile.write(raw)
+  raw=json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.end_headers(); self.wfile.write(raw)
  def do_GET(self):
   path=urlparse(self.path).path
   if path=='/api/status': self.send_json(status()); return
@@ -98,7 +98,11 @@ class Handler(BaseHTTPRequestHandler):
   data=file.read_bytes(); self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8' if file.suffix=='.html' else 'text/plain'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
  def do_POST(self):
   path=urlparse(self.path).path
-  try: data=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))) or b'{}')
+  try:
+   length=int(self.headers.get('Content-Length','0'))
+   if length<0 or length>65536: self.send_json({'ok':False,'error':'Request body too large'},413); return
+   data=json.loads(self.rfile.read(length) or b'{}')
+   if not isinstance(data,dict): raise ValueError('JSON body must be an object')
   except Exception: self.send_json({'ok':False,'error':'Invalid JSON'},400); return
   if path=='/api/scan':
    with lock:
