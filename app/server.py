@@ -464,6 +464,33 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/airmouse/status':
    with gyro_output_lock: self.send_json(dict(gyro_output))
    return
+  if path=='/api/sensors/analysis':
+   with upstream_lock: items=list(upstream_history[-180:])
+   result={'samples':len(items),'axes':{},'timing':{'interval_ms':None,'jitter_ms':None,'gaps':0},'note':'Statistics are descriptive raw-count measurements, not calibrated physical units.'}
+   for field in ('gyroscope_raw','accelerometer_raw','magnetometer_raw'):
+    values={axis:[] for axis in ('x','y','z')}
+    for item in items:
+     telemetry=item.get('telemetry') or {}
+     sample=(telemetry.get('samples') or [{}])[0] if field!='magnetometer_raw' else telemetry.get(field)
+     if isinstance(sample,dict):
+      for axis in values:
+       try:
+        value=float(sample.get(axis))
+        if math.isfinite(value): values[axis].append(value)
+       except (TypeError,ValueError): pass
+    result['axes'][field]={}
+    for axis,nums in values.items():
+     if nums:
+      mean=sum(nums)/len(nums)
+      variance=sum((v-mean)**2 for v in nums)/len(nums)
+      result['axes'][field][axis]={'n':len(nums),'mean':round(mean,2),'stddev':round(math.sqrt(variance),2),'min':round(min(nums),2),'max':round(max(nums),2)}
+   times=[float(item.get('at',0)) for item in items if isinstance(item.get('at'),(int,float))]
+   intervals=[(b-a)*1000 for a,b in zip(times,times[1:]) if b>a]
+   if intervals:
+    avg=sum(intervals)/len(intervals)
+    variance=sum((v-avg)**2 for v in intervals)/len(intervals)
+    result['timing']={'interval_ms':round(avg,2),'jitter_ms':round(math.sqrt(variance),2),'gaps':sum(1 for v in intervals if v>max(100,avg*2))}
+   self.send_json(result); return
   if path=='/api/upstream/history':
    ensure_upstream_reader()
    with upstream_lock: self.send_json({'history':list(upstream_history),'limit':600})
