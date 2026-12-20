@@ -80,3 +80,11 @@ document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>{if(
 
 async function refreshKeyboardStatus(){try{const d=await (await fetch('/api/keyboard/status',{cache:'no-store'})).json();const el=byId('keyboardState');if(el&&!el.textContent.startsWith('Saved')&&!el.textContent.startsWith('Invalid'))el.textContent=(d.enabled?'Enabled':'Disabled')+' · '+(d.available?'virtual keyboard ready':'waiting for first controller packet')+' · held keys: '+(d.active_keys||[]).join(', ')}catch(e){}}
 setInterval(refreshKeyboardStatus,1500);
+
+async function releaseKeyboardNow(){
+ try{
+  const r=await fetch('/api/keyboard/release',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Emergency release failed');
+  byId('keyboardState').textContent=d.message;
+ }catch(e){byId('keyboardState').textContent=e.message}
+}
