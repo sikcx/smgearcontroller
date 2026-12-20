@@ -24,13 +24,14 @@ The dashboard includes:
 - Read and edit `~/.config/vrcontroller/config.toml`.
 - Save dashboard preferences and named profile snapshots under `~/.config/gearvr-control-center/`.
 - Local-only HTTP API with a fixed command allow-list, no wildcard CORS, and bounded JSON request bodies.
+- Provisional pure-Python decoder for the documented 60-byte ET-YO324 notification layout, with synthetic unit tests.
 
 ## Important limitations
 
-- The dashboard does not decode ET-YO324 BLE notifications itself.
+- The dashboard does not yet receive live BLE notifications. A provisional packet decoder exists as a library module, but it has not been checked against real controller captures.
 - The sensor page does not yet receive structured live coordinates or IMU values.
 - Air-mouse output, uinput virtual gamepad, live mapping application, calibration workflow and SteamVR/OpenXR integration are not implemented.
-- No physical-controller end-to-end test has been completed for this repository.
+- No physical-controller end-to-end test has been completed for this repository. Sensor scales, timestamp semantics and touchpad coordinate packing remain unverified.
 - The connection status is only a hint derived from the daemon's status page; it is not a direct BLE connection-state API.
 
 See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the milestone checklist and [ET-YO324 protocol notes](docs/ET-YO324-PROTOCOL-NOTES.md) for research references and a safe implementation plan.
