@@ -49,7 +49,8 @@ document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>{if(
 setInterval(()=>{if(byId('page-recorder')?.classList.contains('active'))refreshHistory()},1000);
 
 
-const KEYBOARD_BUTTONS=['trigger','home','back','vol_up','vol_down'];
+const KEYBOARD_BUTTONS=['trigger','click','home','back','vol_up','vol_down'];
+const KEYBOARD_KEY_RE=/^KEY_[A-Z0-9_]+$/;
 async function loadKeyboardBindings(){
  try{
   const cfg=await (await fetch('/api/settings')).json(), k=cfg.keyboard||{};
@@ -62,7 +63,9 @@ async function saveKeyboardBindings(){
  const bindings={};
  for(const name of KEYBOARD_BUTTONS){
   const raw=byId('kb_'+name).value.trim().toUpperCase();
-  bindings[name]=raw?raw.split('+').map(x=>x.trim()).filter(Boolean):[];
+  const keys=raw?raw.split('+').map(x=>x.trim()).filter(Boolean):[];
+  if(keys.length>4||keys.some(key=>!KEYBOARD_KEY_RE.test(key))){byId('keyboardState').textContent='Invalid key name or too many keys in '+name+'. Use KEY_A or KEY_LEFTCTRL+KEY_C.';return}
+  bindings[name]=keys;
  }
  try{
   const current=await (await fetch('/api/settings')).json();
@@ -73,3 +76,6 @@ async function saveKeyboardBindings(){
  }catch(e){byId('keyboardState').textContent=e.message}
 }
 document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page==='mapping')loadKeyboardBindings()}));
+
+async function refreshKeyboardStatus(){try{const d=await (await fetch('/api/keyboard/status',{cache:'no-store'})).json();const el=byId('keyboardState');if(el&&!el.textContent.startsWith('Saved')&&!el.textContent.startsWith('Invalid'))el.textContent=(d.enabled?'Enabled':'Disabled')+' · '+(d.available?'virtual keyboard ready':'waiting for first controller packet')+' · held keys: '+(d.active_keys||[]).join(', ')}catch(e){}}
+setInterval(refreshKeyboardStatus,1500);
