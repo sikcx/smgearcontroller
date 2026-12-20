@@ -108,3 +108,8 @@ Added a dashboard emergency-stop control that disables virtual air-mouse and key
 ## Live stream watchdog (2026-12-21)
 
 Added read-only stream freshness metrics to the sensor analysis endpoint and Sensor Status page. The watchdog reports the age of the latest packet, packets received in the last ten seconds, and a simple live/delayed/stale/no-data state. Thresholds are descriptive (live up to 3 seconds, delayed up to 10 seconds, stale beyond 10 seconds). It does not initiate reconnects or create another BLE connection. Runtime and hardware validation remain pending.
+
+
+## Gyro drift and noise monitor
+
+The Sensor Status page now reports a rolling raw gyro bias estimate (per-axis mean and vector magnitude) and per-axis noise sigma from the same recent daemon history used by the stream watchdog. The quality label is a conservative sample/noise indicator, not a calibrated motion-quality score. These values are diagnostic only: no raw-unit conversion, bias subtraction, or automatic controller movement correction is performed. Hardware validation and threshold tuning remain pending.
