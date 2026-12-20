@@ -170,6 +170,16 @@ class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
   path=urlparse(self.path).path
   if path=='/api/status': self.send_json(status()); return
+  if path=='/api/history':
+   try:
+    try: from .ble_session import session
+    except ImportError: from ble_session import session
+    limit=int(urlparse(self.path).query.split('limit=')[-1].split('&')[0]) if 'limit=' in self.path else 300
+    self.send_json({'history':session.history(limit),'limit':max(1,min(limit,600))})
+   except Exception as e: self.send_json({'history':[],'error':str(e)},503)
+   return
+  if path=='/api/export':
+   self.send_json({'format':'gearvr-control-center-backup-v1','exported_at':int(time.time()),'settings':read_json(SETTINGS,DEFAULTS),'profiles':read_json(PROFILES,{'Default':DEFAULTS}),'calibration':read_json(CALIBRATION,{}),'daemon_config':CONFIG_TOML.read_text() if CONFIG_TOML.exists() else ''}); return
   if path=='/api/telemetry':
    try:
     try: from .ble_session import session
@@ -260,6 +270,16 @@ class Handler(BaseHTTPRequestHandler):
    self.send_json(result); return
   if path=='/api/settings':
    old=read_json(SETTINGS,DEFAULTS); old.update(data); write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
+  if path=='/api/import':
+   if data.get('format')!='gearvr-control-center-backup-v1': self.send_json({'ok':False,'error':'Unsupported backup format'},400); return
+   settings=data.get('settings'); profiles=data.get('profiles'); calibration=data.get('calibration')
+   if not isinstance(settings,dict) or not isinstance(profiles,dict) or not isinstance(calibration,dict): self.send_json({'ok':False,'error':'Backup is missing valid settings, profiles or calibration objects'},400); return
+   if len(profiles)>50 or any(not isinstance(k,str) or not k.strip() or len(k)>48 or not isinstance(v,dict) for k,v in profiles.items()): self.send_json({'ok':False,'error':'Invalid profile collection'},400); return
+   write_json(SETTINGS,settings); write_json(PROFILES,profiles); write_json(CALIBRATION,calibration)
+   config=data.get('daemon_config','')
+   if isinstance(config,str) and len(config)<=50000 and '\\x00' not in config and config:
+    VR_CFG.mkdir(parents=True,exist_ok=True); CONFIG_TOML.write_text(config)
+   self.send_json({'ok':True,'message':'Backup restored. Restart the dashboard to reload any daemon config changes.'}); return
   if path=='/api/calibration':
    samples=data.get('samples')
    if not isinstance(samples,list) or not 3 <= len(samples) <= 500: self.send_json({'ok':False,'error':'Provide 3–500 telemetry samples'},400); return
