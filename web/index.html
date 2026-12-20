@@ -78,4 +78,4 @@ async function loadTelemetry(){try{const d=await api('/api/telemetry');$('bleSes
 window.addEventListener('telemetry',e=>updateFeatureTelemetry(e.detail));\nfunction openStatus(){window.open('http://127.0.0.1:8765/','_blank','noopener')}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 refresh();setInterval(refresh,10000);setInterval(()=>{if($('page-sensors').classList.contains('active')||$('page-airmouse').classList.contains('active')||$('page-gamepad').classList.contains('active'))loadTelemetry()},1500);
-</script></body></html>
+</script><script src="/features.js"></script></body></html>
