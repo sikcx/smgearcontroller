@@ -41,13 +41,13 @@ gyro_remainder = [0.0, 0.0]
 keyboard_lock = threading.Lock()
 keyboard_device = None
 keyboard_active_keys = set()
-KEYBOARD_BUTTONS = ('trigger','home','back','vol_up','vol_down')
+KEYBOARD_BUTTONS = ('trigger','click','home','back','vol_up','vol_down')
 KEYBOARD_ALLOWED = {
  'KEY_A','KEY_B','KEY_C','KEY_D','KEY_E','KEY_F','KEY_G','KEY_H','KEY_I','KEY_J',
  'KEY_K','KEY_L','KEY_M','KEY_N','KEY_O','KEY_P','KEY_Q','KEY_R','KEY_S','KEY_T',
  'KEY_U','KEY_V','KEY_W','KEY_X','KEY_Y','KEY_Z',
  'KEY_0','KEY_1','KEY_2','KEY_3','KEY_4','KEY_5','KEY_6','KEY_7','KEY_8','KEY_9',
- 'KEY_SPACE','KEY_ENTER','KEY_ESC','KEY_TAB','KEY_BACKSPACE','KEY_DELETE',
+ 'KEY_SPACE','KEY_ENTER','KEY_ESC','KEY_TAB','KEY_BACKSPACE','KEY_DELETE','KEY_MINUS','KEY_EQUAL','KEY_LEFTBRACE','KEY_RIGHTBRACE','KEY_BACKSLASH','KEY_SEMICOLON','KEY_APOSTROPHE','KEY_GRAVE','KEY_COMMA','KEY_DOT','KEY_SLASH',
  'KEY_UP','KEY_DOWN','KEY_LEFT','KEY_RIGHT','KEY_HOME','KEY_END','KEY_PAGEUP','KEY_PAGEDOWN',
  'KEY_LEFTCTRL','KEY_RIGHTCTRL','KEY_LEFTALT','KEY_RIGHTALT','KEY_LEFTSHIFT','KEY_RIGHTSHIFT',
  'KEY_LEFTMETA','KEY_RIGHTMETA','KEY_F1','KEY_F2','KEY_F3','KEY_F4','KEY_F5','KEY_F6',
@@ -78,6 +78,7 @@ def _keyboard_output_update(snapshot):
    for button in KEYBOARD_BUTTONS:
     if button in buttons:
      combo=bindings.get(button,[])
+     if isinstance(combo,str): combo=[part.strip().upper() for part in combo.split('+')]
      if isinstance(combo,list):
       wanted.update(code for code in combo if isinstance(code,str) and code in KEYBOARD_ALLOWED and hasattr(ecodes,code))
    if keyboard_device is None:
@@ -201,7 +202,7 @@ def _upstream_reader():
      now=time.time()
      raw=(snap.get('packet') or {}).get('raw')
      _gyro_output_update(snap)
-   _keyboard_output_update(snap)
+     _keyboard_output_update(snap)
      with upstream_lock:
       previous_state=upstream_cache.get('state')
       if snap.get('state')=='connected' and previous_state!='connected': upstream_connected_at=now
@@ -304,7 +305,7 @@ DEFAULTS = {
  'advanced': {'status_port':8765,'autostart':False,'verbose':False},
  'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'invert_x':False,'invert_y':False},
  'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
- 'keyboard': {'enabled':False,'bindings':{'trigger':['KEY_ENTER'],'home':['KEY_LEFTMETA'],'back':['KEY_ESC'],'vol_up':['KEY_VOLUMEUP'],'vol_down':['KEY_VOLUMEDOWN']}},
+ 'keyboard': {'enabled':False,'bindings':{'trigger':['KEY_ENTER'],'click':['KEY_SPACE'],'home':['KEY_LEFTMETA'],'back':['KEY_ESC'],'vol_up':['KEY_VOLUMEUP'],'vol_down':['KEY_VOLUMEDOWN']}},
 }
 
 def read_json(path, default):
@@ -390,6 +391,12 @@ class Handler(BaseHTTPRequestHandler):
   path=urlparse(self.path).path
   if path=='/api/status': self.send_json(status()); return
   if path=='/api/upstream/telemetry': self.send_json(upstream_status()); return
+  if path=='/api/keyboard/status':
+   cfg=read_json(SETTINGS,DEFAULTS).get('keyboard',{})
+   with keyboard_lock:
+    self.send_json({'enabled':bool(cfg.get('enabled',False)),'available':keyboard_device is not None,
+                    'active_keys':sorted(keyboard_active_keys),'buttons':list(KEYBOARD_BUTTONS)})
+   return
   if path=='/api/airmouse/status':
    with gyro_output_lock: self.send_json(dict(gyro_output))
    return
@@ -496,7 +503,22 @@ class Handler(BaseHTTPRequestHandler):
    else: self.send_json({'ok':False,'error':'Unknown action'},400); return
    self.send_json(result); return
   if path=='/api/settings':
-   old=read_json(SETTINGS,DEFAULTS); old.update(data); write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
+   old=read_json(SETTINGS,DEFAULTS); old.update(data)
+   keyboard=old.get('keyboard',{})
+   if not isinstance(keyboard,dict): self.send_json({'ok':False,'error':'keyboard must be an object'},400); return
+   bindings=keyboard.get('bindings',{})
+   if not isinstance(bindings,dict) or len(bindings)>len(KEYBOARD_BUTTONS): self.send_json({'ok':False,'error':'Invalid keyboard bindings'},400); return
+   clean={}
+   for button,combo in bindings.items():
+    if button not in KEYBOARD_BUTTONS: self.send_json({'ok':False,'error':f'Unknown controller button: {button}'},400); return
+    if isinstance(combo,str): combo=[part.strip().upper() for part in combo.split('+')]
+    if not isinstance(combo,list) or len(combo)>4 or any(not isinstance(code,str) or code not in KEYBOARD_ALLOWED for code in combo):
+     self.send_json({'ok':False,'error':f'Invalid key combo for {button}'},400); return
+    clean[button]=combo
+   keyboard['bindings']=clean
+   keyboard['enabled']=bool(keyboard.get('enabled',False))
+   old['keyboard']=keyboard
+   write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
   if path=='/api/import':
    if data.get('format')!='gearvr-control-center-backup-v1': self.send_json({'ok':False,'error':'Unsupported backup format'},400); return
    settings=data.get('settings'); profiles=data.get('profiles'); calibration=data.get('calibration')
