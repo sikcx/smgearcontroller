@@ -21,6 +21,9 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Gyro sensitivity/smoothing/axis-inversion preview using raw unitless samples; no OS pointer events.
 - Physical button-state monitor and gamepad layout/deadzone preferences; no virtual uinput device is created.
 - System diagnostics for Python, Bleak, bluetoothctl, /dev/uinput and daemon reachability.
+- Bounded 600-packet in-memory BLE history with packet rate, session uptime and history API.
+- Telemetry recorder page with raw gyro trend chart, button transition timeline and JSON/CSV capture export.
+- Full settings/profile/calibration/daemon-config JSON backup and restore.
 - Dashboard preference/profile persistence.
 - Recent daemon logs from journald or the dashboard-managed process log.
 - Local-only HTTP binding at `127.0.0.1:8766`.
@@ -57,7 +60,7 @@ The sensor, calibration, air-mouse and gamepad pages are honest placeholders or 
 7. Validate all features against a physical ET-YO324 on CachyOS.
 8. Investigate VR runtime integration only after stable controller input is proven.
 
-## Latest feature expansion (2026-12-20)\n\nAdded the diagnostics API/UI, raw IMU baseline capture, saved reference offsets, gyro tuning preview, physical button monitor, gamepad preference tester and dashboard-local mapping profiles. These features are implemented as local UI/API workflows but do not claim OS-level mouse/gamepad output or daemon remapping.\n\n## Validation status
+## Latest feature expansion (2026-12-20)\n\nAdded the diagnostics API/UI, raw IMU baseline capture, saved reference offsets, gyro tuning preview, physical button monitor, gamepad preference tester, dashboard-local mapping profiles, bounded telemetry history, packet-rate statistics, a gyro trend chart, button event timeline, JSON/CSV capture export and full settings backup/restore. These features are implemented as local UI/API workflows but do not claim OS-level mouse/gamepad output or daemon remapping.\n\n## Validation status
 
 No physical ET-YO324 test has been performed by this repository's maintainers in this environment. Protocol details are attributed to external public references and must be checked against real hardware and firmware revisions.
 
