@@ -13,6 +13,7 @@ VR_CFG = Path.home()/'.config'/'vrcontroller'
 CFG.mkdir(parents=True, exist_ok=True)
 SETTINGS = CFG/'settings.json'
 PROFILES = CFG/'profiles.json'
+CALIBRATION = CFG/'calibration.json'
 CONFIG_TOML = VR_CFG/'config.toml'
 lock = threading.Lock()
 scan_cache = {'items': [], 'updated': 0, 'scanning': False}
@@ -84,7 +85,9 @@ DEFAULTS = {
  'invert_y':False, 'gyro_enabled':False, 'theme':'Violet', 'animations':True,
  'mappings': {'trigger':'BTN_LEFT','touchpad_click':'BTN_RIGHT','home':'KEY_LEFTMETA',
               'back':'KEY_BACK','volume_up':'KEY_VOLUMEUP','volume_down':'KEY_VOLUMEDOWN'},
- 'advanced': {'status_port':8765,'autostart':False,'verbose':False}
+ 'advanced': {'status_port':8765,'autostart':False,'verbose':False},
+ 'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.35,'invert_x':False,'invert_y':False},
+ 'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
 }
 
 def read_json(path, default):
@@ -175,6 +178,16 @@ class Handler(BaseHTTPRequestHandler):
    except Exception as e: self.send_json({'state':'unavailable','error':str(e)},503)
    return
   if path=='/api/settings': self.send_json(read_json(SETTINGS,DEFAULTS)); return
+  if path=='/api/calibration': self.send_json(read_json(CALIBRATION,{'samples':0,'accelerometer_offset':None,'gyroscope_offset':None,'updated':None})); return
+  if path=='/api/diagnostics':
+   checks={}
+   for name,cmd in [('bluetoothctl',['bluetoothctl','--version']),('uinput',['sh','-c','test -c /dev/uinput']),('python',['python3','--version'])]:
+    checks[name]=run(cmd,timeout=3)
+   try:
+    import bleak
+    checks['bleak']={'ok':True,'stdout':getattr(bleak,'__version__','installed'),'stderr':''}
+   except Exception as exc: checks['bleak']={'ok':False,'stdout':'','stderr':str(exc)}
+   self.send_json({'platform':__import__('platform').platform(),'python':__import__('sys').version.split()[0],'checks':checks,'daemon':status()}); return
   if path=='/api/profiles': self.send_json(read_json(PROFILES,{'Default':DEFAULTS})); return
   if path=='/api/devices':
    with lock: self.send_json(scan_cache); return
@@ -245,6 +258,18 @@ class Handler(BaseHTTPRequestHandler):
    self.send_json(result); return
   if path=='/api/settings':
    old=read_json(SETTINGS,DEFAULTS); old.update(data); write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
+  if path=='/api/calibration':
+   samples=data.get('samples')
+   if not isinstance(samples,list) or not 3 <= len(samples) <= 500: self.send_json({'ok':False,'error':'Provide 3–500 telemetry samples'},400); return
+   fields=('accelerometer_raw','gyroscope_raw')
+   result={'samples':len(samples),'updated':int(time.time())}
+   try:
+    for field in fields:
+     axes=('x','y','z'); vals={axis:sum(float(item[field][axis]) for item in samples)/len(samples) for axis in axes}
+     if any(abs(v)>32768 for v in vals.values()): raise ValueError('Sensor sample outside signed 16-bit range')
+     result[field.replace('_raw','_offset')]=vals
+   except (KeyError,TypeError,ValueError,ZeroDivisionError) as exc: self.send_json({'ok':False,'error':f'Invalid calibration samples: {exc}'},400); return
+   write_json(CALIBRATION,result); self.send_json({'ok':True,'calibration':result}); return
   if path=='/api/profiles':
    profiles=read_json(PROFILES,{'Default':DEFAULTS}); name=str(data.get('name','Default'))[:48]
    if data.get('delete'):
