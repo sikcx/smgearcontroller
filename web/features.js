@@ -16,9 +16,17 @@ async function calibrateGyro(){
    await new Promise(resolve=>setTimeout(resolve,100));
   }
   if(samples.length<12)throw Error('Not enough fresh IMU samples. Check the controller connection.');
+  const axes=['x','y','z'];
+  const noise=Object.fromEntries(axes.map(axis=>{
+   const values=samples.map(s=>Number(s.gyroscope_raw[axis])).filter(Number.isFinite);
+   const mean=values.reduce((a,b)=>a+b,0)/values.length;
+   const sigma=Math.sqrt(values.reduce((sum,v)=>sum+(v-mean)**2,0)/values.length);
+   return [axis,sigma];
+  }));
   const r=await fetch('/api/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Calibration failed');
-  byId('airStatus').textContent='Calibration saved from '+samples.length+' IMU samples. Gyro bias compensation is active.';
+  const noiseText=axes.map(axis=>axis.toUpperCase()+' '+noise[axis].toFixed(1)).join(' · ');
+  byId('airStatus').textContent='Calibration saved · '+samples.length+' samples. Gyro noise σ (raw counts): '+noiseText+'. Higher spread usually means the controller moved during capture; retry while fully still if needed.';
  }catch(e){byId('airStatus').textContent='Calibration failed: '+e.message}
 }
 async function loadAirMouse(){await loadExtraSettings();const a=extraSettings.air_mouse||{};byId('airEnabled').checked=!!a.enabled;byId('airSens').value=Math.min(10,a.sensitivity??1);byId('airSensX').value=Math.min(10,a.x_sensitivity??1);byId('airSensY').value=Math.min(10,a.y_sensitivity??1);byId('airCurve').value=a.response_curve??1;byId('airSpeed').value=a.max_speed??1800;byId('airSmooth').value=(a.smoothing===undefined||a.smoothing===.55)?.15:a.smoothing;byId('airDeadzone').value=(a.deadzone===undefined||a.deadzone===18||a.deadzone===4)?12:a.deadzone;byId('airInvertX').checked=!!a.invert_x;byId('airInvertY').checked=!!a.invert_y;byId('airBtnTrigger').value=a.mouse_buttons?.trigger||'BTN_LEFT';byId('airBtnClick').value=a.mouse_buttons?.click||'BTN_RIGHT';byId('airAxisX').value=a.horizontal_axis||'z';byId('airAxisY').value=a.vertical_axis||'x';updateAirLabels()}
