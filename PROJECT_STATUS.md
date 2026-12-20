@@ -67,10 +67,29 @@ The sensor page shows passive raw BLE notifications when a direct BLE session is
 7. Validate all features against a physical ET-YO324 on CachyOS.
 8. Investigate VR runtime integration only after stable controller input is proven.
 
-## Latest feature expansion (2026-12-20)\n\nAdded the diagnostics API/UI, raw IMU baseline capture, saved reference offsets, gyro tuning preview, physical button monitor, gamepad preference tester, dashboard-local mapping profiles, bounded telemetry history, packet-rate statistics, a gyro trend chart, button event timeline, JSON/CSV capture export and full settings backup/restore. These features are implemented as local UI/API workflows but do not claim OS-level mouse/gamepad output or daemon remapping.\n\n## Validation status
+## Air-mouse control expansion (2026-12-21)
+
+Added independent horizontal/vertical sensitivity, selectable X/Y/Z IMU axis routing, a configurable response-curve exponent, a maximum pointer-velocity cap, and physical trigger/touchpad-click mouse-button mappings (left/right/middle/disabled). Backend settings validation clamps numeric controls and validates button mappings. These are code-level implementations only; physical button edges, tuning feel and Wayland pointer behaviour still need validation.
+
+## Sensor analysis expansion (2026-12-21)
+
+Added a rolling sensor-analysis API and live Sensor Status panel. It summarizes up to 180 recent packets with per-axis sample count, mean, standard deviation, minimum and maximum for gyroscope, accelerometer and magnetometer raw counts. It also estimates packet interval, timing jitter and large gaps. These are descriptive raw-count statistics only; they do not claim calibrated units or verified stationary detection. Physical-device validation remains outstanding.
+
+## Latest feature expansion (2026-12-20)\n\nAdded the diagnostics API/UI, raw IMU baseline capture, saved reference offsets, gyro tuning preview, physical button monitor, gamepad preference tester, dashboard-local mapping profiles, bounded telemetry history, packet-rate statistics, a gyro trend chart, button event timeline, JSON/CSV capture export and full settings backup/restore. These features are implemented as local UI/API workflows but do not claim OS-level mouse/gamepad output or daemon remapping.\n\n## Latest feature expansion (2026-12-21)
+
+The full-control-suite branch now includes expanded runtime diagnostics: Python evdev availability, /dev/uinput node permissions, input-group membership, systemd user support, live controller-stream freshness, gyro output state and keyboard output state. The Diagnostics page also has a one-click JSON bundle export containing system checks, stream summary and up to 120 recent sensor/button samples. Bluetooth addresses and device identifiers are intentionally excluded from the bundle.
+
+The keyboard engine and gyro uinput path are implemented in code but remain hardware-unverified. The gamepad page still stores preferences only; it does not create a virtual gamepad. Local mapping preferences are not applied to the upstream daemon.
+
+## Validation status
 
 No physical ET-YO324 test has been performed by this repository's maintainers in this environment. Protocol details are attributed to external public references and must be checked against real hardware and firmware revisions.
 
 ## Security
 
 The dashboard is intended for localhost use only. Keep it bound to `127.0.0.1`; do not expose its command API to untrusted networks.
+
+
+## Input activity radar (2026-12-21)
+
+Added a live Sensor Status panel that derives button press edges from the dashboard's existing shared-daemon history. It reports total presses in a rolling 30-second window, most-used button, time since last press, currently held buttons, and per-button activity share. It is a read-only monitor; it does not alter mappings or send controller commands. Physical-device behaviour and browser rendering still need validation.

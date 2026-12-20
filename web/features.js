@@ -21,9 +21,10 @@ async function calibrateGyro(){
   byId('airStatus').textContent='Calibration saved from '+samples.length+' IMU samples. Gyro bias compensation is active.';
  }catch(e){byId('airStatus').textContent='Calibration failed: '+e.message}
 }
-async function loadAirMouse(){await loadExtraSettings();const a=extraSettings.air_mouse||{};byId('airEnabled').checked=!!a.enabled;byId('airSens').value=Math.min(10,a.sensitivity??1);byId('airSmooth').value=(a.smoothing===undefined||a.smoothing===.55)?.15:a.smoothing;byId('airDeadzone').value=(a.deadzone===undefined||a.deadzone===18||a.deadzone===4)?12:a.deadzone;byId('airInvertX').checked=!!a.invert_x;byId('airInvertY').checked=!!a.invert_y;byId('airSensOut').textContent=Number(byId('airSens').value).toFixed(2)+'×'}
-async function saveAirMouse(){extraSettings.air_mouse={enabled:byId('airEnabled').checked,sensitivity:Number(byId('airSens').value),smoothing:Number(byId('airSmooth').value),deadzone:Number(byId('airDeadzone').value),invert_x:byId('airInvertX').checked,invert_y:byId('airInvertY').checked};try{await persistExtraSettings();byId('gyroPreview').textContent=byId('airEnabled').checked?'Saved. Gyro mouse enabled; move the controller to move the pointer.':'Saved. Gyro mouse disabled.';refreshAirMouseStatus()}catch(e){alert(e.message)}}
-byId('airSens').addEventListener('input',()=>byId('airSensOut').textContent=Number(byId('airSens').value).toFixed(2)+'×');
+async function loadAirMouse(){await loadExtraSettings();const a=extraSettings.air_mouse||{};byId('airEnabled').checked=!!a.enabled;byId('airSens').value=Math.min(10,a.sensitivity??1);byId('airSensX').value=Math.min(10,a.x_sensitivity??1);byId('airSensY').value=Math.min(10,a.y_sensitivity??1);byId('airCurve').value=a.response_curve??1;byId('airSpeed').value=a.max_speed??1800;byId('airSmooth').value=(a.smoothing===undefined||a.smoothing===.55)?.15:a.smoothing;byId('airDeadzone').value=(a.deadzone===undefined||a.deadzone===18||a.deadzone===4)?12:a.deadzone;byId('airInvertX').checked=!!a.invert_x;byId('airInvertY').checked=!!a.invert_y;byId('airBtnTrigger').value=a.mouse_buttons?.trigger||'BTN_LEFT';byId('airBtnClick').value=a.mouse_buttons?.click||'BTN_RIGHT';byId('airAxisX').value=a.horizontal_axis||'z';byId('airAxisY').value=a.vertical_axis||'x';updateAirLabels()}
+function updateAirLabels(){byId('airSensOut').textContent=Number(byId('airSens').value).toFixed(2)+'×';byId('airCurveOut').textContent=Number(byId('airCurve').value).toFixed(2);byId('airSpeedOut').textContent=Number(byId('airSpeed').value)+' px/s'}
+async function saveAirMouse(){extraSettings.air_mouse={enabled:byId('airEnabled').checked,sensitivity:Number(byId('airSens').value),x_sensitivity:Number(byId('airSensX').value),y_sensitivity:Number(byId('airSensY').value),response_curve:Number(byId('airCurve').value),max_speed:Number(byId('airSpeed').value),smoothing:Number(byId('airSmooth').value),deadzone:Number(byId('airDeadzone').value),invert_x:byId('airInvertX').checked,invert_y:byId('airInvertY').checked,mouse_buttons:{trigger:byId('airBtnTrigger').value,click:byId('airBtnClick').value},horizontal_axis:byId('airAxisX').value,vertical_axis:byId('airAxisY').value};try{await persistExtraSettings();byId('gyroPreview').textContent=byId('airEnabled').checked?'Saved. Gyro mouse enabled; move the controller to move the pointer.':'Saved. Gyro mouse disabled.';refreshAirMouseStatus()}catch(e){alert(e.message)}}
+['airSens','airCurve','airSpeed'].forEach(id=>byId(id).addEventListener('input',updateAirLabels));
 async function refreshAirMouseStatus(){try{const d=await (await fetch('/api/airmouse/status')).json();const el=byId('airStatus');if(el)el.textContent=d.error?'Output error: '+d.error:d.active?'Active · '+(d.device||'uinput device'):d.available===false?'Unavailable · install python-evdev / check /dev/uinput':'Waiting for enabled setting and fresh IMU packets'}catch(e){byId('airStatus').textContent=e.message}}
 async function loadGamepad(){await loadExtraSettings();const g=extraSettings.gamepad||{};byId('gameLayout').value=g.layout||'standard';byId('gameDeadzone').value=g.deadzone??.08}
 async function saveGamepad(){extraSettings.gamepad={enabled:false,layout:byId('gameLayout').value,deadzone:Number(byId('gameDeadzone').value)};try{await persistExtraSettings();byId('gameSaveState').textContent='Preferences saved locally. Virtual output remains disabled.'}catch(e){byId('gameSaveState').textContent=e.message}}
@@ -47,3 +48,135 @@ async function exportBackup(){try{const d=await (await fetch('/api/export')).jso
 async function importBackup(){const file=byId('backupFile').files[0];if(!file){byId('backupState').textContent='Choose a JSON backup file first.';return}if(!confirm('Restore this backup? Existing saved dashboard settings and profiles will be replaced.'))return;try{const parsed=JSON.parse(await file.text());const r=await fetch('/api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(parsed)});const d=await r.json();if(!r.ok)throw Error(d.error||'Restore failed');byId('backupState').textContent=d.message;await loadExtraSettings()}catch(e){byId('backupState').textContent=e.message}}
 document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page==='recorder')refreshHistory()}));
 setInterval(()=>{if(byId('page-recorder')?.classList.contains('active'))refreshHistory()},1000);
+
+
+const KEYBOARD_BUTTONS=['trigger','click','home','back','vol_up','vol_down'];
+const KEYBOARD_KEY_RE=/^KEY_[A-Z0-9_]+$/;
+async function loadKeyboardBindings(){
+ try{
+  const cfg=await (await fetch('/api/settings')).json(), k=cfg.keyboard||{};
+  byId('keyboardEnabled').checked=!!k.enabled;
+  for(const name of KEYBOARD_BUTTONS){byId('kb_'+name).value=(k.bindings?.[name]||[]).join('+');byId('kbmode_'+name).value=k.behavior?.[name]||'hold'}
+  byId('keyboardState').textContent='Settings loaded. Enable output then save.';
+ }catch(e){byId('keyboardState').textContent=e.message}
+}
+async function saveKeyboardBindings(){
+ const bindings={};
+ for(const name of KEYBOARD_BUTTONS){
+  const raw=byId('kb_'+name).value.trim().toUpperCase();
+  const keys=raw?raw.split('+').map(x=>x.trim()).filter(Boolean):[];
+  if(keys.length>4||keys.some(key=>!KEYBOARD_KEY_RE.test(key))){byId('keyboardState').textContent='Invalid key name or too many keys in '+name+'. Use KEY_A or KEY_LEFTCTRL+KEY_C.';return}
+  bindings[name]=keys;
+ }
+ try{
+  const current=await (await fetch('/api/settings')).json();
+  const behavior={};for(const name of KEYBOARD_BUTTONS)behavior[name]=byId('kbmode_'+name).value;
+  current.keyboard={enabled:byId('keyboardEnabled').checked,bindings,behavior};
+  const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(current)});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Save failed');
+  byId('keyboardState').textContent='Saved. '+(current.keyboard.enabled?'Keyboard output enabled.':'Keyboard output disabled.');
+ }catch(e){byId('keyboardState').textContent=e.message}
+}
+document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page==='mapping')loadKeyboardBindings()}));
+
+async function refreshKeyboardStatus(){try{const d=await (await fetch('/api/keyboard/status',{cache:'no-store'})).json();const el=byId('keyboardState');if(el&&!el.textContent.startsWith('Saved')&&!el.textContent.startsWith('Invalid'))el.textContent=(d.enabled?'Enabled':'Disabled')+' · '+(d.available?'virtual keyboard ready':'waiting for first controller packet')+' · held keys: '+(d.active_keys||[]).join(', ')}catch(e){}}
+setInterval(refreshKeyboardStatus,1500);
+
+async function releaseKeyboardNow(){
+ try{
+  const r=await fetch('/api/keyboard/release',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Emergency release failed');
+  byId('keyboardState').textContent=d.message;
+ }catch(e){byId('keyboardState').textContent=e.message}
+}
+
+function applyKeyboardPreset(combo){
+ const target=prompt('Which controller button? trigger, click, home, back, vol_up, vol_down','trigger');
+ if(!target||!KEYBOARD_BUTTONS.includes(target))return;
+ byId('kb_'+target).value=combo;
+ byId('keyboardState').textContent='Preset loaded into '+target+'. Press Save keyboard bindings to apply.';
+}
+function clearKeyboardBindings(){
+ for(const name of KEYBOARD_BUTTONS)byId('kb_'+name).value='';
+ byId('keyboardState').textContent='All fields cleared. Save keyboard bindings to apply.';
+}
+
+async function downloadDiagnosticBundle(){
+ const status=byId('diagPlatform');if(status)status.textContent='Building diagnostic bundle…';
+ try{
+  const [diagnostics,stream,history]=await Promise.all([
+   fetch('/api/diagnostics',{cache:'no-store'}).then(r=>r.json()),
+   fetch('/api/upstream/telemetry',{cache:'no-store'}).then(r=>r.json()),
+   fetch('/api/upstream/history',{cache:'no-store'}).then(r=>r.json())
+  ]);
+  const packets=(history.history||[]).slice(-120).map(item=>({
+   at:item.at,buttons:item.telemetry?.buttons||{},touchpad:item.telemetry?.touchpad||null,
+   samples:(item.telemetry?.samples||[]).slice(0,2)
+  }));
+  const bundle={format:'gearvr-diagnostic-bundle-v1',created_at:new Date().toISOString(),
+   note:'Device address and Bluetooth identifiers are intentionally omitted.',
+   diagnostics,stream:{state:stream.state,packet_count:stream.packet_count,packets_per_second:stream.packets_per_second,stream_age_seconds:stream.stream_age_seconds},
+   recent_packets:packets};
+  const blob=new Blob([JSON.stringify(bundle,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;
+  a.download='gearvr-diagnostics-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  if(status)status.textContent='Diagnostic bundle exported · '+packets.length+' recent packets · Bluetooth identifiers omitted.';
+ }catch(e){if(status)status.textContent='Bundle export failed: '+e.message}
+}
+
+async function refreshSensorAnalysis(){
+ try{
+  const r=await fetch('/api/sensors/analysis',{cache:'no-store'}),d=await r.json();
+  if(!r.ok)throw Error(d.error||'Sensor analysis unavailable');
+  const put=(id,value)=>{const el=byId(id);if(el)el.textContent=value};
+  put('analysisSamples',d.samples??0);
+  put('analysisInterval',d.timing?.interval_ms==null?'—':d.timing.interval_ms+' ms');
+  put('analysisJitter',d.timing?.jitter_ms==null?'—':d.timing.jitter_ms+' ms');
+  put('analysisGaps',d.timing?.gaps??0);
+  const lines=[];
+  for(const [field,axes] of Object.entries(d.axes||{})){
+   lines.push(field.replace('_raw','').toUpperCase());
+   for(const [axis,v] of Object.entries(axes||{})){
+    if(v)lines.push('  '+axis.toUpperCase()+': mean '+v.mean+' · σ '+v.stddev+' · min '+v.min+' · max '+v.max+' · n='+v.n);
+   }
+  }
+  put('analysisAxes',lines.join('\n')||'Waiting for enough sensor packets…');
+ }catch(e){const el=byId('analysisAxes');if(el)el.textContent='Analysis unavailable: '+e.message}
+}
+setInterval(()=>{if(byId('page-sensors')?.classList.contains('active'))refreshSensorAnalysis()},4000);
+
+
+// Live controller activity radar: derives press edges from the shared daemon history.
+let activityLastAt=0, activityLastButtons={}, activityEvents=[];
+async function refreshInputActivity(){
+ try{
+  const r=await fetch('/api/upstream/history',{cache:'no-store'}),d=await r.json();
+  const items=d.history||[], now=Date.now()/1000, cutoff=now-30;
+  for(const item of items){
+   const at=Number(item.at)||0;if(at<=activityLastAt)continue;
+   activityLastAt=Math.max(activityLastAt,at);
+   const buttons=item.telemetry?.buttons||{};
+   for(const [name,pressed] of Object.entries(buttons)){
+    const was=activityLastButtons[name];
+    if(pressed===true&&was!==true)activityEvents.push({at,name});
+    activityLastButtons[name]=pressed===true;
+   }
+  }
+  activityEvents=activityEvents.filter(e=>e.at>=cutoff).slice(-300);
+  const counts={};for(const e of activityEvents)counts[e.name]=(counts[e.name]||0)+1;
+  const ranked=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
+  const held=Object.entries(activityLastButtons).filter(([,v])=>v).map(([k])=>k);
+  const last=activityEvents[activityEvents.length-1];
+  const put=(id,value)=>{const el=byId(id);if(el)el.textContent=value};
+  put('activityPresses',activityEvents.length);
+  put('activityTop',ranked[0]?.[0]?.replace(/_/g,' ')||'—');
+  put('activityLast',last?Math.max(0,Math.round(now-last.at))+'s ago':'—');
+  put('activityHeld',held.length);
+  put('activityState',items.length?'Live history':'Waiting for packets');
+  const el=byId('activityButtons');
+  if(el)el.innerHTML=ranked.length?ranked.map(([name,n])=>'<div class="device"><b>'+name.replace(/_/g,' ')+'</b><span class="tag">'+n+' presses / 30s</span><span class="tiny">'+Math.round(n/Math.max(1,activityEvents.length)*100)+'%</span></div>').join(''):'<span class="tiny">No button presses in the last 30 seconds.</span>';
+ }catch(e){putActivityError(e.message)}
+}
+function putActivityError(message){const el=byId('activityState');if(el)el.textContent='Unavailable: '+message}
+setInterval(()=>{if(byId('page-sensors')?.classList.contains('active'))refreshInputActivity()},1000);

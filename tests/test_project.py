@@ -48,6 +48,16 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("Gear VR Gyro Air Mouse", source)
         self.assertIn("/api/airmouse/status", source)
         self.assertIn("_gyro_output_update(snap)", source)
+        self.assertIn("_keyboard_output_update(snap)", source)
+        self.assertIn("/api/keyboard/status", source)
+        self.assertIn("/api/keyboard/release", source)
+        self.assertIn("keyboard_suspended", source)
+        self.assertIn("KEYBOARD_ALLOWED", source)
+        self.assertIn("keyboard_last_tap", source)
+        self.assertIn("allowed_behaviors", source)
+        self.assertIn("keyboard_toggled_keys", source)
+        self.assertIn("if keyboard_device is not None:", source)
+        self.assertIn("Unknown controller button", source)
 
     def test_backend_is_localhost_only(self):
         source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")

@@ -36,6 +36,131 @@ gyro_device = None
 gyro_last_timestamp = None
 gyro_smooth = [0.0, 0.0]
 gyro_remainder = [0.0, 0.0]
+gyro_previous_buttons = set()
+gyro_active_buttons = set()
+
+# Optional virtual keyboard output. It consumes the existing daemon stream only.
+keyboard_lock = threading.Lock()
+keyboard_device = None
+keyboard_active_keys = set()
+keyboard_previous_buttons = set()
+keyboard_down_at = {}
+keyboard_last_tap = {}
+keyboard_long_fired = set()
+keyboard_toggled_keys = set()
+keyboard_last_repeat = {}
+keyboard_suspended = False
+KEYBOARD_BUTTONS = ('trigger','click','home','back','vol_up','vol_down')
+KEYBOARD_ALLOWED = {
+ 'KEY_A','KEY_B','KEY_C','KEY_D','KEY_E','KEY_F','KEY_G','KEY_H','KEY_I','KEY_J',
+ 'KEY_K','KEY_L','KEY_M','KEY_N','KEY_O','KEY_P','KEY_Q','KEY_R','KEY_S','KEY_T',
+ 'KEY_U','KEY_V','KEY_W','KEY_X','KEY_Y','KEY_Z',
+ 'KEY_0','KEY_1','KEY_2','KEY_3','KEY_4','KEY_5','KEY_6','KEY_7','KEY_8','KEY_9',
+ 'KEY_SPACE','KEY_ENTER','KEY_ESC','KEY_TAB','KEY_BACKSPACE','KEY_DELETE','KEY_MINUS','KEY_EQUAL','KEY_LEFTBRACE','KEY_RIGHTBRACE','KEY_BACKSLASH','KEY_SEMICOLON','KEY_APOSTROPHE','KEY_GRAVE','KEY_COMMA','KEY_DOT','KEY_SLASH',
+ 'KEY_UP','KEY_DOWN','KEY_LEFT','KEY_RIGHT','KEY_HOME','KEY_END','KEY_PAGEUP','KEY_PAGEDOWN',
+ 'KEY_LEFTCTRL','KEY_RIGHTCTRL','KEY_LEFTALT','KEY_RIGHTALT','KEY_LEFTSHIFT','KEY_RIGHTSHIFT',
+ 'KEY_LEFTMETA','KEY_RIGHTMETA','KEY_F1','KEY_F2','KEY_F3','KEY_F4','KEY_F5','KEY_F6',
+ 'KEY_F7','KEY_F8','KEY_F9','KEY_F10','KEY_F11','KEY_F12',
+ 'KEY_VOLUMEUP','KEY_VOLUMEDOWN','KEY_MUTE','KEY_PLAYPAUSE','KEY_NEXTSONG','KEY_PREVIOUSSONG'
+}
+
+def _keyboard_output_update(snapshot):
+ """Emit allowlisted keyboard actions from physical controller button edges."""
+ global keyboard_device, keyboard_active_keys, keyboard_previous_buttons
+ global keyboard_down_at, keyboard_last_tap, keyboard_long_fired
+ global keyboard_toggled_keys, keyboard_last_repeat, keyboard_suspended
+ settings=read_json(SETTINGS,DEFAULTS)
+ config=settings.get('keyboard',{})
+ now=time.monotonic()
+ with keyboard_lock:
+  try:
+   from evdev import UInput, ecodes
+   if not config.get('enabled',False):
+    if keyboard_device is not None:
+     for code in keyboard_active_keys | keyboard_toggled_keys:
+      if hasattr(ecodes,code): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+     keyboard_device.syn(); keyboard_device.close()
+    keyboard_device=None; keyboard_active_keys=set(); keyboard_previous_buttons=set()
+    keyboard_down_at={}; keyboard_last_tap={}; keyboard_long_fired=set()
+    keyboard_toggled_keys=set(); keyboard_last_repeat={}; keyboard_suspended=False
+    return
+   buttons=(snapshot.get('packet') or {}).get('buttons') or []
+   if not isinstance(buttons,list): buttons=[]
+   pressed=set(button for button in buttons if button in KEYBOARD_BUTTONS)
+   if keyboard_suspended:
+    if not pressed: keyboard_suspended=False
+    else:
+     if keyboard_device is not None:
+      for code in keyboard_active_keys | keyboard_toggled_keys:
+       if hasattr(ecodes,code): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+      keyboard_device.syn()
+     keyboard_active_keys=set(); keyboard_toggled_keys=set()
+     keyboard_previous_buttons=pressed
+     return
+   bindings=config.get('bindings',{})
+   behaviors=config.get('behavior',{})
+   def keys_for(button):
+    combo=bindings.get(button,[])
+    if isinstance(combo,str): combo=[part.strip().upper() for part in combo.split('+')]
+    if not isinstance(combo,list): return set()
+    return {code for code in combo if isinstance(code,str) and code in KEYBOARD_ALLOWED and hasattr(ecodes,code)}
+   if keyboard_device is None:
+    codes=[getattr(ecodes,name) for name in sorted(KEYBOARD_ALLOWED) if hasattr(ecodes,name)]
+    keyboard_device=UInput({ecodes.EV_KEY:codes},name='Gear VR Keyboard')
+   tap_events=[]
+   repeat_sent=False
+   hold_keys=set()
+   for button in KEYBOARD_BUTTONS:
+    is_down=button in pressed
+    was_down=button in keyboard_previous_buttons
+    mode=behaviors.get(button,'hold')
+    combo=keys_for(button)
+    if is_down and not was_down:
+     keyboard_down_at[button]=now
+     keyboard_long_fired.discard(button)
+     if mode=='tap':
+      tap_events.append(combo)
+     elif mode=='double':
+      previous=keyboard_last_tap.get(button,0)
+      if now-previous<=0.45 and previous:
+       tap_events.append(combo); keyboard_last_tap.pop(button,None)
+      else: keyboard_last_tap[button]=now
+     elif mode=='toggle':
+      keyboard_toggled_keys.symmetric_difference_update(combo)
+    if is_down and mode=='long' and button not in keyboard_long_fired and now-keyboard_down_at.get(button,now)>=0.7:
+     tap_events.append(combo); keyboard_long_fired.add(button)
+    if is_down and mode in ('hold','repeat'):
+     hold_keys.update(combo)
+     if mode=='repeat':
+      for code in combo:
+       last=keyboard_last_repeat.get((button,code),0)
+       if now-last>=0.45 and now-keyboard_down_at.get(button,now)>=0.45:
+        keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),2)
+        keyboard_last_repeat[(button,code)]=now
+        repeat_sent=True
+    if was_down and not is_down:
+     keyboard_down_at.pop(button,None); keyboard_long_fired.discard(button)
+     for key in list(keyboard_last_repeat):
+      if key[0]==button: keyboard_last_repeat.pop(key,None)
+   wanted=hold_keys | keyboard_toggled_keys
+   for code in sorted(keyboard_active_keys-wanted):
+    keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+   for code in sorted(wanted-keyboard_active_keys):
+    keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),1)
+   if wanted != keyboard_active_keys or repeat_sent: keyboard_device.syn()
+   for combo in tap_events:
+    tap_keys=sorted(set(combo)-keyboard_active_keys)
+    for code in tap_keys: keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),1)
+    if tap_keys: keyboard_device.syn()
+    for code in tap_keys: keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+    if tap_keys: keyboard_device.syn()
+   keyboard_active_keys=wanted
+   keyboard_previous_buttons=pressed
+  except Exception as exc:
+   if keyboard_device is not None:
+    try: keyboard_device.close()
+    except Exception: pass
+   keyboard_device=None; keyboard_active_keys=set(); keyboard_previous_buttons=set()
 
 def upstream_normalise(snapshot):
  packet = snapshot.get('packet') or {}
@@ -59,7 +184,7 @@ def upstream_normalise(snapshot):
 
 def _gyro_output_update(snapshot):
  """Convert fresh, calibrated upstream IMU samples into relative pointer events."""
- global gyro_device, gyro_last_timestamp, gyro_smooth, gyro_remainder
+ global gyro_device, gyro_last_timestamp, gyro_smooth, gyro_remainder, gyro_previous_buttons, gyro_active_buttons
  settings=read_json(SETTINGS,DEFAULTS).get('air_mouse',{})
  enabled=bool(settings.get('enabled',False))
  with gyro_output_lock:
@@ -69,6 +194,7 @@ def _gyro_output_update(snapshot):
     except Exception: pass
     gyro_device=None
    gyro_last_timestamp=None; gyro_smooth=[0.0,0.0]; gyro_remainder=[0.0,0.0]
+   gyro_previous_buttons=set(); gyro_active_buttons=set()
    gyro_output.update(active=False,error=None,device=None)
    return
   try:
@@ -79,6 +205,18 @@ def _gyro_output_update(snapshot):
    else:
     from evdev import ecodes
    packet=snapshot.get('packet') or {}
+   physical=set(packet.get('buttons') or [])
+   button_map=settings.get('mouse_buttons',{'trigger':'BTN_LEFT','click':'BTN_RIGHT'})
+   allowed_mouse={'BTN_LEFT','BTN_RIGHT','BTN_MIDDLE','DISABLED'}
+   wanted_buttons={code for name,code in button_map.items() if name in ('trigger','click','home','back','vol_up','vol_down') and code in allowed_mouse and code!='DISABLED' and name in physical}
+   changed=False
+   for code in sorted(gyro_active_buttons-wanted_buttons):
+    gyro_device.write(ecodes.EV_KEY,getattr(ecodes,code),0); changed=True
+   for code in sorted(wanted_buttons-gyro_active_buttons):
+    gyro_device.write(ecodes.EV_KEY,getattr(ecodes,code),1); changed=True
+   if changed: gyro_device.syn()
+   gyro_active_buttons=wanted_buttons
+   gyro_previous_buttons=physical
    samples=packet.get('imu') or []
    valid=[s for s in samples if isinstance(s.get('gyro'),list) and len(s['gyro'])==3 and isinstance(s.get('t'),(int,float))]
    if not valid: return
@@ -102,17 +240,28 @@ def _gyro_output_update(snapshot):
    deadzone_value=float(tune.get('deadzone',4.0))
    deadzone=12.0 if abs(deadzone_value-4.0)<0.0001 or abs(deadzone_value-18.0)<0.0001 else max(0.0,min(80.0,deadzone_value))
    # Yaw (Z) drives horizontal movement; pitch (X) drives vertical.
-   raw=[avg[2]-float(offset.get('z',0)), avg[0]-float(offset.get('x',0))]
+   axis_names=('x','y','z')
+   horizontal=tune.get('horizontal_axis','z'); vertical=tune.get('vertical_axis','x')
+   if horizontal not in axis_names: horizontal='z'
+   if vertical not in axis_names: vertical='x'
+   raw=[avg[axis_names.index(horizontal)]-float(offset.get(horizontal,0)), avg[axis_names.index(vertical)]-float(offset.get(vertical,0))]
+   curve=max(0.5,min(2.5,float(tune.get('response_curve',1.0))))
    target=[]
    for value in raw:
     value=max(-2500.0,min(2500.0,value))
-    target.append(0.0 if abs(value)<deadzone else value-(deadzone if value>0 else -deadzone))
+    value=0.0 if abs(value)<deadzone else value-(deadzone if value>0 else -deadzone)
+    magnitude=abs(value)/2500.0
+    target.append((1 if value>=0 else -1)*(magnitude**curve)*2500.0)
    k=1.0-smoothing
    gyro_smooth=[gyro_smooth[i]+k*(target[i]-gyro_smooth[i]) for i in range(2)]
-   # Integrate angular-rate counts over the real controller sample interval.
-   scale=1.5*sensitivity
-   dx=gyro_smooth[0]*dt*scale*(-1 if tune.get('invert_x') else 1)
-   dy=gyro_smooth[1]*dt*scale*(-1 if tune.get('invert_y') else 1)
+   # Independent axis gain, then cap pointer velocity to avoid sudden jumps.
+   x_gain=max(0.05,min(10.0,sensitivity*float(tune.get('x_sensitivity',1.0))))
+   y_gain=max(0.05,min(10.0,sensitivity*float(tune.get('y_sensitivity',1.0))))
+   dx=gyro_smooth[0]*dt*1.5*x_gain*(-1 if tune.get('invert_x') else 1)
+   dy=gyro_smooth[1]*dt*1.5*y_gain*(-1 if tune.get('invert_y') else 1)
+   max_speed=max(100.0,min(6000.0,float(tune.get('max_speed',1800.0))))
+   dx=max(-max_speed*dt,min(max_speed*dt,dx))
+   dy=max(-max_speed*dt,min(max_speed*dt,dy))
    out=[]
    for i,value in enumerate((dx,dy)):
     total=value+gyro_remainder[i]
@@ -143,6 +292,7 @@ def _upstream_reader():
      now=time.time()
      raw=(snap.get('packet') or {}).get('raw')
      _gyro_output_update(snap)
+     _keyboard_output_update(snap)
      with upstream_lock:
       previous_state=upstream_cache.get('state')
       if snap.get('state')=='connected' and previous_state!='connected': upstream_connected_at=now
@@ -243,8 +393,9 @@ DEFAULTS = {
  'mappings': {'trigger':'BTN_LEFT','touchpad_click':'BTN_RIGHT','home':'KEY_LEFTMETA',
               'back':'KEY_BACK','volume_up':'KEY_VOLUMEUP','volume_down':'KEY_VOLUMEDOWN'},
  'advanced': {'status_port':8765,'autostart':False,'verbose':False},
- 'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'invert_x':False,'invert_y':False},
+ 'air_mouse': {'enabled':False,'sensitivity':1.0,'x_sensitivity':1.0,'y_sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'response_curve':1.0,'max_speed':1800.0,'invert_x':False,'invert_y':False},
  'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
+ 'keyboard': {'enabled':False,'bindings':{'trigger':['KEY_ENTER'],'click':['KEY_SPACE'],'home':['KEY_LEFTMETA'],'back':['KEY_ESC'],'vol_up':['KEY_VOLUMEUP'],'vol_down':['KEY_VOLUMEDOWN']}},
 }
 
 def read_json(path, default):
@@ -330,9 +481,42 @@ class Handler(BaseHTTPRequestHandler):
   path=urlparse(self.path).path
   if path=='/api/status': self.send_json(status()); return
   if path=='/api/upstream/telemetry': self.send_json(upstream_status()); return
+  if path=='/api/keyboard/status':
+   cfg=read_json(SETTINGS,DEFAULTS).get('keyboard',{})
+   with keyboard_lock:
+    self.send_json({'enabled':bool(cfg.get('enabled',False)),'available':keyboard_device is not None,
+                    'active_keys':sorted(keyboard_active_keys),'buttons':list(KEYBOARD_BUTTONS),'suspended':keyboard_suspended})
+   return
   if path=='/api/airmouse/status':
    with gyro_output_lock: self.send_json(dict(gyro_output))
    return
+  if path=='/api/sensors/analysis':
+   with upstream_lock: items=list(upstream_history[-180:])
+   result={'samples':len(items),'axes':{},'timing':{'interval_ms':None,'jitter_ms':None,'gaps':0},'note':'Statistics are descriptive raw-count measurements, not calibrated physical units.'}
+   for field in ('gyroscope_raw','accelerometer_raw','magnetometer_raw'):
+    values={axis:[] for axis in ('x','y','z')}
+    for item in items:
+     telemetry=item.get('telemetry') or {}
+     sample=(telemetry.get('samples') or [{}])[0] if field!='magnetometer_raw' else telemetry.get(field)
+     if isinstance(sample,dict):
+      for axis in values:
+       try:
+        value=float(sample.get(axis))
+        if math.isfinite(value): values[axis].append(value)
+       except (TypeError,ValueError): pass
+    result['axes'][field]={}
+    for axis,nums in values.items():
+     if nums:
+      mean=sum(nums)/len(nums)
+      variance=sum((v-mean)**2 for v in nums)/len(nums)
+      result['axes'][field][axis]={'n':len(nums),'mean':round(mean,2),'stddev':round(math.sqrt(variance),2),'min':round(min(nums),2),'max':round(max(nums),2)}
+   times=[float(item.get('at',0)) for item in items if isinstance(item.get('at'),(int,float))]
+   intervals=[(b-a)*1000 for a,b in zip(times,times[1:]) if b>a]
+   if intervals:
+    avg=sum(intervals)/len(intervals)
+    variance=sum((v-avg)**2 for v in intervals)/len(intervals)
+    result['timing']={'interval_ms':round(avg,2),'jitter_ms':round(math.sqrt(variance),2),'gaps':sum(1 for v in intervals if v>max(100,avg*2))}
+   self.send_json(result); return
   if path=='/api/upstream/history':
    ensure_upstream_reader()
    with upstream_lock: self.send_json({'history':list(upstream_history),'limit':600})
@@ -358,13 +542,31 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/calibration': self.send_json(read_json(CALIBRATION,{'samples':0,'accelerometer_offset':None,'gyroscope_offset':None,'updated':None})); return
   if path=='/api/diagnostics':
    checks={}
-   for name,cmd in [('bluetoothctl',['bluetoothctl','--version']),('uinput',['test','-c','/dev/uinput']),('python',['python3','--version'])]:
+   for name,cmd in [('bluetoothctl',['bluetoothctl','--version']),('uinput',['test','-c','/dev/uinput']),('python',['python3','--version']),('systemd-user',['systemctl','--user','--version'])]:
     checks[name]=run(cmd,timeout=3)
    try:
     import bleak
     checks['bleak']={'ok':True,'stdout':getattr(bleak,'__version__','installed'),'stderr':''}
    except Exception as exc: checks['bleak']={'ok':False,'stdout':'','stderr':str(exc)}
-   self.send_json({'platform':__import__('platform').platform(),'python':__import__('sys').version.split()[0],'checks':checks,'daemon':status()}); return
+   try:
+    import evdev
+    checks['python-evdev']={'ok':True,'stdout':getattr(evdev,'__version__','importable'),'stderr':''}
+   except Exception as exc: checks['python-evdev']={'ok':False,'stdout':'','stderr':str(exc)}
+   try:
+    st=os.stat('/dev/uinput'); access=os.access('/dev/uinput',os.R_OK|os.W_OK)
+    checks['uinput-permissions']={'ok':access,'stdout':f'mode={oct(st.st_mode & 0o777)} uid={st.st_uid} gid={st.st_gid} readable/writable={access}','stderr':''}
+   except Exception as exc: checks['uinput-permissions']={'ok':False,'stdout':'','stderr':str(exc)}
+   try:
+    import grp
+    groups=[grp.getgrgid(g).gr_name for g in os.getgroups()]
+    checks['input-group']={'ok':'input' in groups,'stdout':', '.join(groups) or 'No supplementary groups','stderr':''}
+   except Exception as exc: checks['input-group']={'ok':False,'stdout':'','stderr':str(exc)}
+   live=upstream_status()
+   checks['controller-stream']={'ok':live.get('state')=='connected' and (live.get('stream_age_seconds') or 99)<3,'stdout':f"state={live.get('state')} packets={live.get('packet_count')} rate={live.get('packets_per_second')}Hz age={live.get('stream_age_seconds')}s",'stderr':''}
+   checks['gyro-output']={'ok':bool(gyro_output.get('active')),'stdout':str(gyro_output),'stderr':''}
+   with keyboard_lock:
+    checks['keyboard-output']={'ok':keyboard_device is not None,'stdout':f"enabled={bool(read_json(SETTINGS,DEFAULTS).get('keyboard',{}).get('enabled'))} active_keys={sorted(keyboard_active_keys)} suspended={keyboard_suspended}",'stderr':''}
+   self.send_json({'platform':__import__('platform').platform(),'python':__import__('sys').version.split()[0],'checks':checks,'daemon':status(),'telemetry':{'state':live.get('state'),'packet_count':live.get('packet_count'),'rate':live.get('packets_per_second'),'stream_age_seconds':live.get('stream_age_seconds')}}); return
   if path=='/api/profiles': self.send_json(read_json(PROFILES,{'Default':DEFAULTS})); return
   if path=='/api/devices':
    with lock: self.send_json(scan_cache); return
@@ -435,8 +637,60 @@ class Handler(BaseHTTPRequestHandler):
       result={'ok':False,'stdout':'','stderr':'No upstream Samsung-VR-Controller checkout was found. Set VRCONTROLLER_DIR to its folder.'}
    else: self.send_json({'ok':False,'error':'Unknown action'},400); return
    self.send_json(result); return
+  if path=='/api/keyboard/release':
+   global keyboard_suspended, keyboard_active_keys, keyboard_toggled_keys, keyboard_previous_buttons
+   with keyboard_lock:
+    try:
+     if keyboard_device is not None:
+      from evdev import ecodes
+      for code in keyboard_active_keys | keyboard_toggled_keys:
+       if hasattr(ecodes,code): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+      keyboard_device.syn()
+     keyboard_active_keys=set(); keyboard_toggled_keys=set(); keyboard_suspended=True
+     self.send_json({'ok':True,'suspended':True,'message':'All virtual keys released. Output resumes after every controller button is released.'})
+    except Exception as exc: self.send_json({'ok':False,'error':str(exc)},500)
+   return
   if path=='/api/settings':
-   old=read_json(SETTINGS,DEFAULTS); old.update(data); write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
+   old=read_json(SETTINGS,DEFAULTS); old.update(data)
+   air=old.get('air_mouse',{})
+   for key,default_axis in [('horizontal_axis','z'),('vertical_axis','x')]:
+    if air.get(key,default_axis) not in ('x','y','z'): self.send_json({'ok':False,'error':f'Invalid {key}'},400); return
+    air[key]=air.get(key,default_axis)
+   mouse_buttons=air.get('mouse_buttons',{'trigger':'BTN_LEFT','click':'BTN_RIGHT'})
+   if not isinstance(mouse_buttons,dict) or any(name not in ('trigger','click','home','back','vol_up','vol_down') or code not in ('BTN_LEFT','BTN_RIGHT','BTN_MIDDLE','DISABLED') for name,code in mouse_buttons.items()):
+    self.send_json({'ok':False,'error':'Invalid air-mouse button mapping'},400); return
+   air['mouse_buttons']=mouse_buttons
+
+   if not isinstance(air,dict): self.send_json({'ok':False,'error':'air_mouse must be an object'},400); return
+   try:
+    air['enabled']=bool(air.get('enabled',False))
+    for key,default,low,high in [('sensitivity',1.0,0.05,10.0),('x_sensitivity',air.get('sensitivity',1.0),0.05,10.0),('y_sensitivity',air.get('sensitivity',1.0),0.05,10.0),('smoothing',0.15,0.0,0.95),('deadzone',12.0,0.0,80.0),('response_curve',1.0,0.5,2.5),('max_speed',1800.0,100.0,6000.0)]:
+     value=float(air.get(key,default))
+     if not math.isfinite(value): raise ValueError(key)
+     air[key]=max(low,min(high,value))
+    air['invert_x']=bool(air.get('invert_x',False)); air['invert_y']=bool(air.get('invert_y',False))
+   except (TypeError,ValueError): self.send_json({'ok':False,'error':'Invalid air-mouse tuning values'},400); return
+   old['air_mouse']=air
+   keyboard=old.get('keyboard',{})
+   if not isinstance(keyboard,dict): self.send_json({'ok':False,'error':'keyboard must be an object'},400); return
+   bindings=keyboard.get('bindings',{})
+   if not isinstance(bindings,dict) or len(bindings)>len(KEYBOARD_BUTTONS): self.send_json({'ok':False,'error':'Invalid keyboard bindings'},400); return
+   clean={}
+   for button,combo in bindings.items():
+    if button not in KEYBOARD_BUTTONS: self.send_json({'ok':False,'error':f'Unknown controller button: {button}'},400); return
+    if isinstance(combo,str): combo=[part.strip().upper() for part in combo.split('+')]
+    if not isinstance(combo,list) or len(combo)>4 or any(not isinstance(code,str) or code not in KEYBOARD_ALLOWED for code in combo):
+     self.send_json({'ok':False,'error':f'Invalid key combo for {button}'},400); return
+    clean[button]=combo
+   keyboard['bindings']=clean
+   behaviors=keyboard.get('behavior',{})
+   allowed_behaviors={'hold','tap','double','long','toggle','repeat'}
+   if not isinstance(behaviors,dict) or any(button not in KEYBOARD_BUTTONS or mode not in allowed_behaviors for button,mode in behaviors.items()):
+    self.send_json({'ok':False,'error':'Invalid keyboard behavior mode'},400); return
+   keyboard['behavior']={button:behaviors.get(button,'hold') for button in KEYBOARD_BUTTONS}
+   keyboard['enabled']=bool(keyboard.get('enabled',False))
+   old['keyboard']=keyboard
+   write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
   if path=='/api/import':
    if data.get('format')!='gearvr-control-center-backup-v1': self.send_json({'ok':False,'error':'Unsupported backup format'},400); return
    settings=data.get('settings'); profiles=data.get('profiles'); calibration=data.get('calibration')
