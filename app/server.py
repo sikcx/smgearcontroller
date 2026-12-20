@@ -240,7 +240,11 @@ def _gyro_output_update(snapshot):
    deadzone_value=float(tune.get('deadzone',4.0))
    deadzone=12.0 if abs(deadzone_value-4.0)<0.0001 or abs(deadzone_value-18.0)<0.0001 else max(0.0,min(80.0,deadzone_value))
    # Yaw (Z) drives horizontal movement; pitch (X) drives vertical.
-   raw=[avg[2]-float(offset.get('z',0)), avg[0]-float(offset.get('x',0))]
+   axis_names=('x','y','z')
+   horizontal=tune.get('horizontal_axis','z'); vertical=tune.get('vertical_axis','x')
+   if horizontal not in axis_names: horizontal='z'
+   if vertical not in axis_names: vertical='x'
+   raw=[avg[axis_names.index(horizontal)]-float(offset.get(horizontal,0)), avg[axis_names.index(vertical)]-float(offset.get(vertical,0))]
    curve=max(0.5,min(2.5,float(tune.get('response_curve',1.0))))
    target=[]
    for value in raw:
@@ -649,6 +653,9 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/settings':
    old=read_json(SETTINGS,DEFAULTS); old.update(data)
    air=old.get('air_mouse',{})
+   for key,default_axis in [('horizontal_axis','z'),('vertical_axis','x')]:
+    if air.get(key,default_axis) not in ('x','y','z'): self.send_json({'ok':False,'error':f'Invalid {key}'},400); return
+    air[key]=air.get(key,default_axis)
    mouse_buttons=air.get('mouse_buttons',{'trigger':'BTN_LEFT','click':'BTN_RIGHT'})
    if not isinstance(mouse_buttons,dict) or any(name not in ('trigger','click','home','back','vol_up','vol_down') or code not in ('BTN_LEFT','BTN_RIGHT','BTN_MIDDLE','DISABLED') for name,code in mouse_buttons.items()):
     self.send_json({'ok':False,'error':'Invalid air-mouse button mapping'},400); return
