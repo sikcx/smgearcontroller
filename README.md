@@ -48,7 +48,7 @@ The dashboard includes:
 - No physical-controller end-to-end test has been completed for this repository. Sensor scales, timestamp semantics and touchpad coordinate packing remain unverified.
 - The connection status is only a hint derived from the daemon's status page; it is not a direct BLE connection-state API.
 
-See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the milestone checklist and [ET-YO324 protocol notes](docs/ET-YO324-PROTOCOL-NOTES.md) for research references and a safe implementation plan.
+See the [full feature programme](docs/FULL-FEATURE-PROGRAMME.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md) for the milestone checklist and [ET-YO324 protocol notes](docs/ET-YO324-PROTOCOL-NOTES.md) for research references and a safe implementation plan.
 
 ## Install on CachyOS
 
