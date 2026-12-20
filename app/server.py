@@ -103,7 +103,9 @@ def run(args, timeout=8):
  except subprocess.TimeoutExpired: return {'ok':False,'code':124,'stdout':'','stderr':'Command timed out'}
 
 def status():
- svc=run(['systemctl','--user','is-active','vrcontroller.service'])\n managed = daemon_process is not None and daemon_process.poll() is None\n if not user_service_exists(): svc={'ok':managed,'stdout':'running (dashboard)' if managed else 'not installed','stderr':''}
+ svc=run(['systemctl','--user','is-active','vrcontroller.service'])
+ managed = daemon_process is not None and daemon_process.poll() is None
+ if not user_service_exists(): svc={'ok':managed,'stdout':'running (dashboard)' if managed else 'not installed','stderr':''}
  try:
   req=urllib.request.Request('http://127.0.0.1:8765/',headers={'User-Agent':'GearVR-Control-Center/1.0'})
   with urllib.request.urlopen(req,timeout=1.5) as r:
@@ -179,7 +181,9 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/logs':
    r=run(['journalctl','--user','-u','vrcontroller.service','-n','100','--no-pager'],timeout=5)
    if not user_service_exists():
-    try: r={'ok':True,'stdout':DAEMON_LOG.read_text(errors='replace')[-20000:] if DAEMON_LOG.exists() else 'No dashboard-managed daemon log yet.','stderr':''}\n    except Exception as e: r={'ok':False,'stdout':'','stderr':str(e)}\n   self.send_json(r); return
+    try: r={'ok':True,'stdout':DAEMON_LOG.read_text(errors='replace')[-20000:] if DAEMON_LOG.exists() else 'No dashboard-managed daemon log yet.','stderr':''}
+    except Exception as e: r={'ok':False,'stdout':'','stderr':str(e)}
+   self.send_json(r); return
   if path=='/api/config':
    self.send_json({'path':str(CONFIG_TOML),'exists':CONFIG_TOML.exists(),'content':CONFIG_TOML.read_text() if CONFIG_TOML.exists() else ''}); return
   file=WEB/'index.html' if path=='/' else (WEB/path.lstrip('/'))
