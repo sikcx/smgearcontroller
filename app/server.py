@@ -66,7 +66,7 @@ def scan_worker():
   time.sleep(5)
   res=run(['bluetoothctl','devices'],timeout=5)
   for line in res['stdout'].splitlines():
-   m=re.match(r'Device\\s+([0-9A-Fa-f:]{17})\\s+(.+)',line.strip())
+   m=re.match(r'Device\s+([0-9A-Fa-f:]{17})\s+(.+)',line.strip())
    if m: items.append({'mac':m.group(1),'name':m.group(2),'transport':'Bluetooth'})
   run(['bluetoothctl','scan','off'],timeout=3)
  except Exception as exc:
@@ -75,7 +75,7 @@ def scan_worker():
   time.sleep(4)
   res=run(['bluetoothctl','devices'],timeout=5)
   for line in res['stdout'].splitlines():
-   m=re.match(r'Device\\s+([0-9A-Fa-f:]{17})\\s+(.+)',line.strip())
+   m=re.match(r'Device\s+([0-9A-Fa-f:]{17})\s+(.+)',line.strip())
    if m: items.append({'mac':m.group(1),'name':m.group(2),'transport':'Bluetooth'})
   run(['bluetoothctl','scan','off'],timeout=3)
  with lock: scan_cache.update(items=items,updated=int(time.time()),scanning=False,mode=scan_mode)
