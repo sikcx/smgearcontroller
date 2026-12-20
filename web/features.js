@@ -47,3 +47,29 @@ async function exportBackup(){try{const d=await (await fetch('/api/export')).jso
 async function importBackup(){const file=byId('backupFile').files[0];if(!file){byId('backupState').textContent='Choose a JSON backup file first.';return}if(!confirm('Restore this backup? Existing saved dashboard settings and profiles will be replaced.'))return;try{const parsed=JSON.parse(await file.text());const r=await fetch('/api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(parsed)});const d=await r.json();if(!r.ok)throw Error(d.error||'Restore failed');byId('backupState').textContent=d.message;await loadExtraSettings()}catch(e){byId('backupState').textContent=e.message}}
 document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page==='recorder')refreshHistory()}));
 setInterval(()=>{if(byId('page-recorder')?.classList.contains('active'))refreshHistory()},1000);
+
+
+const KEYBOARD_BUTTONS=['trigger','home','back','vol_up','vol_down'];
+async function loadKeyboardBindings(){
+ try{
+  const cfg=await (await fetch('/api/settings')).json(), k=cfg.keyboard||{};
+  byId('keyboardEnabled').checked=!!k.enabled;
+  for(const name of KEYBOARD_BUTTONS)byId('kb_'+name).value=(k.bindings?.[name]||[]).join('+');
+  byId('keyboardState').textContent='Settings loaded. Enable output then save.';
+ }catch(e){byId('keyboardState').textContent=e.message}
+}
+async function saveKeyboardBindings(){
+ const bindings={};
+ for(const name of KEYBOARD_BUTTONS){
+  const raw=byId('kb_'+name).value.trim().toUpperCase();
+  bindings[name]=raw?raw.split('+').map(x=>x.trim()).filter(Boolean):[];
+ }
+ try{
+  const current=await (await fetch('/api/settings')).json();
+  current.keyboard={enabled:byId('keyboardEnabled').checked,bindings};
+  const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(current)});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Save failed');
+  byId('keyboardState').textContent='Saved. '+(current.keyboard.enabled?'Keyboard output enabled.':'Keyboard output disabled.');
+ }catch(e){byId('keyboardState').textContent=e.message}
+}
+document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page==='mapping')loadKeyboardBindings()}));
