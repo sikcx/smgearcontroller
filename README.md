@@ -1,24 +1,42 @@
 # Gear VR Control Center — CachyOS
 
-A local browser-based desktop control panel for the Samsung Gear VR Controller and the existing `tapiau/Samsung-VR-Controller` Linux daemon.
+A local-only control panel for the Samsung Gear VR Controller **ET-YO324 / SM-R324** on Linux. It currently manages the existing `tapiau/Samsung-VR-Controller` daemon; it is not yet a standalone BLE driver.
 
-## What works in this build
+## Current interface
 
-- Dark purple responsive GUI with Overview, Bluetooth, Sensor Studio, Input Mapping, Calibration, Air Mouse, Gamepad, SteamVR/OpenXR, Profiles, Appearance, Logs, and Settings pages.
-- Starts/stops/restarts/enables/disables the `vrcontroller` systemd **user** service.
-- Invokes the upstream `vrcontroller pair` command.
-- Scans nearby Bluetooth devices through BlueZ `bluetoothctl`.
-- Reads daemon service state and checks its documented live status page at `http://127.0.0.1:8765/`.
-- Opens upstream live status page for real button, touchpad, battery and IMU telemetry.
-- Persists GUI preferences and named profiles under `~/.config/gearvr-control-center/`.
-- Reads and edits `~/.config/vrcontroller/config.toml` without overwriting an existing file.
-- Reads the `vrcontroller` user journal via `journalctl`.
+The dashboard includes:
 
-## Honest feature boundaries
+- Overview with daemon/service state and quick controls.
+- Bluetooth device scan through BlueZ.
+- Sensor-status page linking to the upstream live telemetry page.
+- Upstream default input reference and a direct TOML config editor.
+- Calibration, gyro air-mouse and virtual-gamepad pages clearly marked as planned.
+- Saved preference profiles and service journal logs.
+- Responsive dark-violet interface designed for desktop and mobile-sized windows.
 
-This is a GUI/control-center around the upstream daemon, not a replacement driver. The upstream README says touchpad/buttons work as mouse and keys, while gyro air-mouse is planned. Virtual gamepad emulation and a SteamVR/OpenVR driver are not provided here. Their pages currently store preferences/layout ideas only and clearly label those features as not implemented. The mapping editor saves Control Center preferences; it does not claim to apply unsupported mapping keys to the daemon. The TOML editor is the direct way to edit the daemon config.
+## What currently works
+
+- Start, stop, restart, enable and disable the `vrcontroller` systemd **user** service.
+- Invoke the upstream `vrcontroller pair` command.
+- Scan nearby devices using `bluetoothctl`.
+- Check whether the upstream status page responds at `http://127.0.0.1:8765/`.
+- View recent `vrcontroller` journal entries.
+- Read and edit `~/.config/vrcontroller/config.toml`.
+- Save dashboard preferences and named profile snapshots under `~/.config/gearvr-control-center/`.
+
+## Important limitations
+
+- The dashboard does not decode ET-YO324 BLE notifications itself.
+- The sensor page does not yet receive structured live coordinates or IMU values.
+- Air-mouse output, uinput virtual gamepad, live mapping application, calibration workflow and SteamVR/OpenXR integration are not implemented.
+- No physical-controller end-to-end test has been completed for this repository.
+- The connection status is only a hint derived from the daemon's status page; it is not a direct BLE connection-state API.
+
+See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the milestone checklist and [ET-YO324 protocol notes](docs/ET-YO324-PROTOCOL-NOTES.md) for research references and a safe implementation plan.
 
 ## Install on CachyOS
+
+Requirements: Python 3.10+, BlueZ (`bluetoothctl`), and the upstream `vrcontroller` project or installed user service.
 
 ```bash
 unzip gearvr-control-center-cachyos.zip
@@ -26,28 +44,31 @@ cd gearvr-control-center
 ./install-cachyos.sh
 ```
 
-Or run without installing:
+Or run from the project directory:
 
 ```bash
 ./launch.sh
 ```
 
-The app opens `http://127.0.0.1:8766` in your browser. It binds to localhost only and does not expose the control API to your LAN.
-
-## Requirements
-
-- Python 3.10+
-- BlueZ (`bluetooth`, `bluetoothctl`)
-- Existing upstream `vrcontroller` project/venv or installed user service for controller input
-- Existing daemon status page on port 8765 for detailed live telemetry
+The dashboard opens at `http://127.0.0.1:8766`. It binds to localhost only and should not be exposed to a LAN or public network.
 
 ## Troubleshooting
 
 - `systemctl --user` actions require the upstream user service to be installed.
 - Bluetooth scanning requires BlueZ and an active Bluetooth adapter.
-- If pairing does not work, first confirm the original daemon works with `.venv/bin/python -m vrcontroller -v` in its own project directory.
-- If port 8766 is occupied, edit the bind address/port at the bottom of `app/server.py`.
+- If pairing fails, first verify the upstream project independently with `.venv/bin/python -m vrcontroller -v` from its own directory.
+- Only one application can hold the controller's BLE connection at a time.
+- If port 8766 is occupied, change the bind port in `app/server.py`.
+
+## Upstream project
+
+- [tapiau/Samsung-VR-Controller](https://github.com/tapiau/Samsung-VR-Controller) — daemon and Linux uinput integration.
+- [ET-YO324 protocol notes](https://github.com/tapiau/Samsung-VR-Controller/blob/master/doc/protocol.md)
+- [Additional protocol research](https://github.com/dennisonbertram/gearvr-controller/blob/main/PROTOCOL.md)
+- [Rust decoder/transport project](https://github.com/bagobor/gearvr-controller)
 
 ## Security
 
-The local dashboard binds only to `127.0.0.1`. It does not accept remote connections. Commands are selected from a fixed allow-list and are not executed through a shell.
+The dashboard binds to `127.0.0.1`. Commands are selected from a fixed allow-list and are not executed through a shell. Do not expose this control interface to an untrusted network.
+
+Not affiliated with Samsung.
