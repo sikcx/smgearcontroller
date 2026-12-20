@@ -50,6 +50,8 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("_gyro_output_update(snap)", source)
         self.assertIn("_keyboard_output_update(snap)", source)
         self.assertIn("/api/keyboard/status", source)
+        self.assertIn("/api/keyboard/release", source)
+        self.assertIn("keyboard_suspended", source)
         self.assertIn("KEYBOARD_ALLOWED", source)
         self.assertIn("keyboard_last_tap", source)
         self.assertIn("allowed_behaviors", source)
