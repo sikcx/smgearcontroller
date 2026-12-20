@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Gear VR Control Center — local UI and Linux integration."""
+from __future__ import annotations
+import json, os, re, shutil, subprocess, threading, time, urllib.request, urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / 'web'
+CFG = Path.home()/'.config'/'gearvr-control-center'
+VR_CFG = Path.home()/'.config'/'vrcontroller'
+CFG.mkdir(parents=True, exist_ok=True)
+SETTINGS = CFG/'settings.json'
+PROFILES = CFG/'profiles.json'
+CONFIG_TOML = VR_CFG/'config.toml'
+lock = threading.Lock()
+scan_cache = {'items': [], 'updated': 0, 'scanning': False}
+
+DEFAULTS = {
+ 'active_profile':'Default', 'sensitivity':1.0, 'deadzone':0.08, 'invert_x':False,
+ 'invert_y':False, 'gyro_enabled':False, 'theme':'Violet', 'animations':True,
+ 'mappings': {'trigger':'BTN_LEFT','touchpad_click':'BTN_RIGHT','home':'KEY_LEFTMETA',
+              'back':'KEY_BACK','volume_up':'KEY_VOLUMEUP','volume_down':'KEY_VOLUMEDOWN'},
+ 'advanced': {'status_port':8765,'autostart':False,'verbose':False}
+}
+
+def read_json(path, default):
+ try: return json.loads(path.read_text())
+ except Exception: return default
+
+def write_json(path, data):
+ path.parent.mkdir(parents=True, exist_ok=True)
+ tmp=path.with_suffix(path.suffix+'.tmp'); tmp.write_text(json.dumps(data,indent=2)); tmp.replace(path)
+
+def run(args, timeout=8):
+ try:
+  p=subprocess.run(args, text=True, capture_output=True, timeout=timeout)
+  return {'ok':p.returncode==0,'code':p.returncode,'stdout':p.stdout[-12000:],'stderr':p.stderr[-4000:]}
+ except FileNotFoundError: return {'ok':False,'code':127,'stdout':'','stderr':f'{args[0]} is not installed'}
+ except subprocess.TimeoutExpired: return {'ok':False,'code':124,'stdout':'','stderr':'Command timed out'}
+
+def status():
+ svc=run(['systemctl','--user','is-active','vrcontroller'])
+ try:
+  req=urllib.request.Request('http://127.0.0.1:8765/',headers={'User-Agent':'GearVR-Control-Center/1.0'})
+  with urllib.request.urlopen(req,timeout=1.5) as r:
+   page=r.read(300000).decode('utf-8','replace')
+  connected=bool(re.search(r'connected.{0,30}(true|yes|online)',page,re.I))
+  return {'service':svc['stdout'].strip() or 'unknown','daemon_reachable':True,'connected_hint':connected,
+          'status_url':'http://127.0.0.1:8765/','status_excerpt':re.sub(r'<[^>]+>',' ',page)[:5000]}
+ except Exception as e:
+  return {'service':svc['stdout'].strip() or 'unknown','daemon_reachable':False,'connected_hint':False,
+          'status_url':'http://127.0.0.1:8765/','status_excerpt':str(e)}
+
+def scan_worker():
+ with lock: scan_cache['scanning']=True
+ run(['bluetoothctl','scan','on'], timeout=2)
+ time.sleep(5)
+ res=run(['bluetoothctl','devices'],timeout=5)
+ items=[]
+ for line in res['stdout'].splitlines():
+  m=re.match(r'Device\s+([0-9A-Fa-f:]{17})\s+(.+)',line.strip())
+  if m: items.append({'mac':m.group(1),'name':m.group(2)})
+ run(['bluetoothctl','scan','off'],timeout=3)
+ with lock: scan_cache.update(items=items,updated=int(time.time()),scanning=False)
+
+def ensure_toml(settings):
+ if CONFIG_TOML.exists(): return {'ok':True,'message':'Existing vrcontroller config preserved. Edit it from the Config file button.'}
+ VR_CFG.mkdir(parents=True,exist_ok=True)
+ sample='''# Gear VR Control Center generated starter config
+# Upstream daemon defaults are retained. Use its documented config.example.toml
+# as the authority for additional options supported by your installed version.
+
+[device]
+auto_pair = true
+'''
+ CONFIG_TOML.write_text(sample)
+ return {'ok':True,'message':f'Created {CONFIG_TOML}. Existing daemon defaults remain in effect.'}
+
+class Handler(BaseHTTPRequestHandler):
+ def log_message(self,*a): pass
+ def send_json(self,obj,code=200):
+  raw=json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(raw))); self.send_header('Access-Control-Allow-Origin','*'); self.end_headers(); self.wfile.write(raw)
+ def do_GET(self):
+  path=urlparse(self.path).path
+  if path=='/api/status': self.send_json(status()); return
+  if path=='/api/settings': self.send_json(read_json(SETTINGS,DEFAULTS)); return
+  if path=='/api/profiles': self.send_json(read_json(PROFILES,{'Default':DEFAULTS})); return
+  if path=='/api/devices':
+   with lock: self.send_json(scan_cache); return
+  if path=='/api/logs':
+   r=run(['journalctl','--user','-u','vrcontroller','-n','100','--no-pager'],timeout=5); self.send_json(r); return
+  if path=='/api/config':
+   self.send_json({'path':str(CONFIG_TOML),'exists':CONFIG_TOML.exists(),'content':CONFIG_TOML.read_text() if CONFIG_TOML.exists() else ''}); return
+  file=WEB/'index.html' if path=='/' else (WEB/path.lstrip('/'))
+  if not file.resolve().is_relative_to(WEB.resolve()) or not file.is_file(): self.send_error(404); return
+  data=file.read_bytes(); self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8' if file.suffix=='.html' else 'text/plain'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
+ def do_POST(self):
+  path=urlparse(self.path).path
+  try: data=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))) or b'{}')
+  except Exception: self.send_json({'ok':False,'error':'Invalid JSON'},400); return
+  if path=='/api/scan':
+   with lock:
+    if not scan_cache['scanning']: threading.Thread(target=scan_worker,daemon=True).start()
+   self.send_json({'ok':True,'message':'Bluetooth scan started'}); return
+  if path=='/api/action':
+   action=data.get('action'); cmds={
+    'start':['systemctl','--user','start','vrcontroller'], 'stop':['systemctl','--user','stop','vrcontroller'],
+    'restart':['systemctl','--user','restart','vrcontroller'], 'pair':['vrcontroller','pair'],
+    'enable':['systemctl','--user','enable','vrcontroller'], 'disable':['systemctl','--user','disable','vrcontroller']}
+   if action not in cmds: self.send_json({'ok':False,'error':'Unknown action'},400); return
+   result=run(cmds[action],timeout=15); self.send_json(result); return
+  if path=='/api/settings':
+   old=read_json(SETTINGS,DEFAULTS); old.update(data); write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
+  if path=='/api/profiles':
+   profiles=read_json(PROFILES,{'Default':DEFAULTS}); name=str(data.get('name','Default'))[:48]
+   if data.get('delete'):
+    if name!='Default': profiles.pop(name,None)
+   else: profiles[name]=read_json(SETTINGS,DEFAULTS)
+   write_json(PROFILES,profiles); self.send_json({'ok':True,'profiles':profiles}); return
+  if path=='/api/config':
+   content=str(data.get('content',''))
+   if len(content)>50000 or '\x00' in content: self.send_json({'ok':False,'error':'Config too large or invalid'},400); return
+   VR_CFG.mkdir(parents=True,exist_ok=True); CONFIG_TOML.write_text(content); self.send_json({'ok':True,'path':str(CONFIG_TOML)}); return
+  self.send_error(404)
+
+if __name__=='__main__':
+ server=ThreadingHTTPServer(('127.0.0.1',8766),Handler)
+ print('Gear VR Control Center: http://127.0.0.1:8766')
+ try:
+  import webbrowser; threading.Timer(.7,lambda:webbrowser.open('http://127.0.0.1:8766')).start()
+ except Exception: pass
+ server.serve_forever()
