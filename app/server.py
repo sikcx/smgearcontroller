@@ -49,7 +49,7 @@ def upstream_normalise(snapshot):
          'magnetometer_raw':dict(zip(('x','y','z'),packet.get('mag') or [0,0,0])),
          'packet_size':60,'battery_raw':snapshot.get('battery'),
          'button_mask':sum(bit for name,bit in zip(button_names,(1,2,4,8,16,32)) if buttons[name]),
-         'raw':packet.get('raw')}
+         'raw':packet.get('raw'),'battery_percent':snapshot.get('battery') if isinstance(snapshot.get('battery'),int) and 0<=snapshot.get('battery')<=100 else None}
 
 def _upstream_reader():
  global upstream_last_seen, upstream_connected_at, upstream_packet_count, upstream_last_raw
@@ -189,8 +189,10 @@ def status():
   req=urllib.request.Request('http://127.0.0.1:8765/',headers={'User-Agent':'GearVR-Control-Center/1.0'})
   with urllib.request.urlopen(req,timeout=1.5) as r:
    page=r.read(300000).decode('utf-8','replace')
-  connected=bool(re.search(r'connected.{0,30}(true|yes|online)',page,re.I))
+  upstream=upstream_status()
+  connected=upstream.get('state')=='connected'
   return {'service':svc['stdout'].strip() or 'unknown','daemon_reachable':True,'connected_hint':connected,
+          'upstream_state':upstream.get('state'),'upstream_address':upstream.get('address'),'upstream_rate':upstream.get('rate',0),
           'status_url':'http://127.0.0.1:8765/','status_excerpt':re.sub(r'<[^>]+>',' ',page)[:5000]}
  except Exception as e:
   return {'service':svc['stdout'].strip() or 'unknown','daemon_reachable':False,'connected_hint':False,
