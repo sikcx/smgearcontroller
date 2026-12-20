@@ -11,7 +11,10 @@ import threading
 import time
 from typing import Any
 
-from .protocol import decode_notification
+try:
+    from .protocol import decode_notification
+except ImportError:  # direct `python app/server.py` launch mode
+    from protocol import decode_notification
 
 SERVICE_UUID = "4f63756c-7573-2054-6872-65656d6f7465"
 DATA_CHARACTERISTIC_UUID = "c8c51726-81bc-483b-a052-f7a14ea3d281"
