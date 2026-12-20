@@ -99,3 +99,27 @@ function clearKeyboardBindings(){
  for(const name of KEYBOARD_BUTTONS)byId('kb_'+name).value='';
  byId('keyboardState').textContent='All fields cleared. Save keyboard bindings to apply.';
 }
+
+async function downloadDiagnosticBundle(){
+ const status=byId('diagPlatform');if(status)status.textContent='Building diagnostic bundle…';
+ try{
+  const [diagnostics,stream,history]=await Promise.all([
+   fetch('/api/diagnostics',{cache:'no-store'}).then(r=>r.json()),
+   fetch('/api/upstream/telemetry',{cache:'no-store'}).then(r=>r.json()),
+   fetch('/api/upstream/history',{cache:'no-store'}).then(r=>r.json())
+  ]);
+  const packets=(history.history||[]).slice(-120).map(item=>({
+   at:item.at,buttons:item.telemetry?.buttons||{},touchpad:item.telemetry?.touchpad||null,
+   samples:(item.telemetry?.samples||[]).slice(0,2)
+  }));
+  const bundle={format:'gearvr-diagnostic-bundle-v1',created_at:new Date().toISOString(),
+   note:'Device address and Bluetooth identifiers are intentionally omitted.',
+   diagnostics,stream:{state:stream.state,packet_count:stream.packet_count,packets_per_second:stream.packets_per_second,stream_age_seconds:stream.stream_age_seconds},
+   recent_packets:packets};
+  const blob=new Blob([JSON.stringify(bundle,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;
+  a.download='gearvr-diagnostics-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  if(status)status.textContent='Diagnostic bundle exported · '+packets.length+' recent packets · Bluetooth identifiers omitted.';
+ }catch(e){if(status)status.textContent='Bundle export failed: '+e.message}
+}
