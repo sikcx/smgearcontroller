@@ -277,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
    if len(profiles)>50 or any(not isinstance(k,str) or not k.strip() or len(k)>48 or not isinstance(v,dict) for k,v in profiles.items()): self.send_json({'ok':False,'error':'Invalid profile collection'},400); return
    write_json(SETTINGS,settings); write_json(PROFILES,profiles); write_json(CALIBRATION,calibration)
    config=data.get('daemon_config','')
-   if isinstance(config,str) and len(config)<=50000 and '\\x00' not in config and config:
+   if isinstance(config,str) and len(config)<=50000 and '\x00' not in config and config:
     VR_CFG.mkdir(parents=True,exist_ok=True); CONFIG_TOML.write_text(config)
    self.send_json({'ok':True,'message':'Backup restored. Restart the dashboard to reload any daemon config changes.'}); return
   if path=='/api/calibration':
@@ -293,10 +293,13 @@ class Handler(BaseHTTPRequestHandler):
    except (KeyError,TypeError,ValueError,ZeroDivisionError) as exc: self.send_json({'ok':False,'error':f'Invalid calibration samples: {exc}'},400); return
    write_json(CALIBRATION,result); self.send_json({'ok':True,'calibration':result}); return
   if path=='/api/profiles':
-   profiles=read_json(PROFILES,{'Default':DEFAULTS}); name=str(data.get('name','Default'))[:48]
+   profiles=read_json(PROFILES,{'Default':DEFAULTS}); name=str(data.get('name','Default')).strip()[:48]
+   if not name: self.send_json({'ok':False,'error':'Profile name cannot be empty'},400); return
    if data.get('delete'):
     if name!='Default': profiles.pop(name,None)
-   else: profiles[name]=read_json(SETTINGS,DEFAULTS)
+   else:
+    if name not in profiles and len(profiles)>=50: self.send_json({'ok':False,'error':'Profile limit reached (50)'},400); return
+    profiles[name]=read_json(SETTINGS,DEFAULTS)
    write_json(PROFILES,profiles); self.send_json({'ok':True,'profiles':profiles}); return
   if path=='/api/config':
    content=str(data.get('content',''))
