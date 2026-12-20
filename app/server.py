@@ -55,15 +55,30 @@ def status():
 
 def scan_worker():
  with lock: scan_cache['scanning']=True
- run(['bluetoothctl','scan','on'], timeout=2)
- time.sleep(5)
- res=run(['bluetoothctl','devices'],timeout=5)
  items=[]
- for line in res['stdout'].splitlines():
-  m=re.match(r'Device\s+([0-9A-Fa-f:]{17})\s+(.+)',line.strip())
-  if m: items.append({'mac':m.group(1),'name':m.group(2)})
- run(['bluetoothctl','scan','off'],timeout=3)
- with lock: scan_cache.update(items=items,updated=int(time.time()),scanning=False)
+ scan_mode='bleak'
+ try:
+  from app.ble import scan_ble_sync
+  items=scan_ble_sync(timeout=7.0)
+ except ImportError:
+  scan_mode='bluetoothctl fallback (install requirements.txt for BLE metadata)'
+  run(['bluetoothctl','scan','on'], timeout=2)
+  time.sleep(5)
+  res=run(['bluetoothctl','devices'],timeout=5)
+  for line in res['stdout'].splitlines():
+   m=re.match(r'Device\\s+([0-9A-Fa-f:]{17})\\s+(.+)',line.strip())
+   if m: items.append({'mac':m.group(1),'name':m.group(2),'transport':'Bluetooth'})
+  run(['bluetoothctl','scan','off'],timeout=3)
+ except Exception as exc:
+  scan_mode='BLE scan error: '+str(exc)
+  run(['bluetoothctl','scan','on'], timeout=2)
+  time.sleep(4)
+  res=run(['bluetoothctl','devices'],timeout=5)
+  for line in res['stdout'].splitlines():
+   m=re.match(r'Device\\s+([0-9A-Fa-f:]{17})\\s+(.+)',line.strip())
+   if m: items.append({'mac':m.group(1),'name':m.group(2),'transport':'Bluetooth'})
+  run(['bluetoothctl','scan','off'],timeout=3)
+ with lock: scan_cache.update(items=items,updated=int(time.time()),scanning=False,mode=scan_mode)
 
 def ensure_toml(settings):
  if CONFIG_TOML.exists(): return {'ok':True,'message':'Existing vrcontroller config preserved. Edit it from the Config file button.'}
