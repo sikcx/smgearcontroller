@@ -159,6 +159,7 @@ Only mark a feature complete after its code, tests and required hardware validat
 
 - [x] Independent horizontal and vertical sensitivity controls.
 - [x] Configurable response-curve exponent.
+- [x] Selectable horizontal/vertical IMU axis routing (X/Y/Z).
 - [x] Maximum pointer velocity cap to constrain sudden movement.
 - [x] Configurable trigger and touchpad-click mouse buttons (left/right/middle/disabled).
 - [x] Backend bounds validation for all new tuning values and mouse-button mappings.
