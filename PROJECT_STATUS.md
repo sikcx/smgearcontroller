@@ -12,6 +12,8 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Daemon user-service controls: start, stop, restart, enable and disable.
 - Upstream pairing command.
 - Passive BLE discovery via Bleak, including RSSI, advertised service UUIDs and likely-controller matching; `bluetoothctl` fallback remains available.
+- Explicit opt-in BLE GATT connection and notification subscription to the documented data characteristic; no vendor writes or stream-start commands are sent.
+- Local telemetry API and raw notification panel, with packet count, provisional battery/button/touch fields and decoder output.
 - Daemon status-page reachability check and status excerpt.
 - TOML config read/write.
 - Dashboard preference/profile persistence.
@@ -25,9 +27,9 @@ The repository contains a Python localhost dashboard, a responsive web interface
 
 ### Not implemented or not verified
 
-- Direct BLE connection/notification transport and automatic reconnect.
-- A native ET-YO324 BLE transport and automatic reconnect.
-- Structured live touchpad, button, battery and IMU telemetry in the dashboard.
+- Automatic BLE reconnect and robust connection lifecycle handling.
+- Hardware validation of the direct BLE connection and notification stream.
+- Verified touchpad coordinate packing and calibrated IMU physical units.
 - Gyro orientation/air-mouse output.
 - Virtual gamepad through uinput.
 - Live custom mapping application.
@@ -44,8 +46,8 @@ The sensor, calibration, air-mouse and gamepad pages are honest placeholders or 
 1. Confirm the smoke-test workflow passes.
 2. Capture real notifications from the target ET-YO324 firmware and compare them with the provisional decoder.
 3. Confirm field offsets, timestamp semantics, coordinate packing and sensor scales against captured packets.
-4. Add a GATT connection and notification layer with acknowledgement-aware streaming and reconnect handling.
-5. Expose verified structured telemetry to the dashboard.
+4. Capture real notifications from the target firmware and verify the decoder against those captures.
+5. Determine the correct firmware-specific stream-start handshake and implement it only after confirming its acknowledgement behaviour.
 6. Implement gyro orientation and optional uinput output behind explicit enable/disable controls.
 7. Validate all features against a physical ET-YO324 on CachyOS.
 8. Investigate VR runtime integration only after stable controller input is proven.
