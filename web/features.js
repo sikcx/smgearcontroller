@@ -162,6 +162,13 @@ async function refreshSensorAnalysis(){
   put('streamState',stream.state||'unknown');
   const health=byId('streamHealth');
   if(health){health.textContent=(stream.state||'unknown').toUpperCase();health.className='tag '+(stream.state==='live'?'green':stream.state==='stale'?'red':'')}
+  const gh=d.gyro_health||{}, ga=gh.axes||{};
+  put('gyroQuality',gh.quality||'insufficient data');
+  const q=byId('gyroQuality');if(q)q.className='tag '+(gh.quality==='quiet'?'green':gh.quality==='noisy'?'red':'');
+  put('gyroBiasMagnitude',gh.bias_magnitude_raw==null?'—':gh.bias_magnitude_raw.toFixed(1)+' raw');
+  put('gyroBiasAxes',['x','y','z'].map(a=>ga[a]?.mean==null?'—':ga[a].mean.toFixed(1)).join(' / '));
+  const noise=Object.values(ga).map(v=>Number(v.noise_sigma)).filter(Number.isFinite);
+  put('gyroNoiseMax',noise.length?Math.max(...noise).toFixed(1)+' raw':'—');
   const lines=[];
   for(const [field,axes] of Object.entries(d.axes||{})){
    lines.push(field.replace('_raw','').toUpperCase());
