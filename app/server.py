@@ -21,6 +21,82 @@ daemon_lock = threading.Lock()
 daemon_process = None
 DAEMON_LOG = CFG/'vrcontroller.log'
 
+# Read the upstream daemon's existing SSE stream. Never open a second BLE connection.
+upstream_lock = threading.RLock()
+upstream_cache = {'state':'waiting','address':None,'battery':None,'rate':0,'packet':None,'events':[],'config':{}}
+upstream_history = []
+upstream_started = False
+upstream_last_seen = 0.0
+upstream_connected_at = None
+upstream_packet_count = 0
+upstream_last_raw = None
+
+def upstream_normalise(snapshot):
+ packet = snapshot.get('packet') or {}
+ imu = packet.get('imu') or []
+ samples = []
+ for sample in imu:
+  accel = sample.get('accel') or [0,0,0]
+  gyro = sample.get('gyro') or [0,0,0]
+  samples.append({'accelerometer_raw':dict(zip(('x','y','z'),accel)),
+                  'gyroscope_raw':dict(zip(('x','y','z'),gyro))})
+ touch = packet.get('touch')
+ buttons_list = packet.get('buttons') or []
+ button_names = ('trigger','home','back','click','vol_up','vol_down')
+ buttons = {name:(name in buttons_list) for name in button_names}
+ touchpad = None if touch is None else {'state_raw':1,'x_raw':touch[0],'y_raw':touch[1]}
+ return {'samples':samples,'touchpad':touchpad,'buttons':buttons,
+         'magnetometer_raw':dict(zip(('x','y','z'),packet.get('mag') or [0,0,0])),
+         'packet_size':60,'battery_raw':snapshot.get('battery'),
+         'button_mask':sum(bit for name,bit in zip(button_names,(1,2,4,8,16,32)) if buttons[name]),
+         'raw':packet.get('raw')}
+
+def _upstream_reader():
+ global upstream_last_seen, upstream_connected_at, upstream_packet_count, upstream_last_raw
+ while True:
+  try:
+   req=urllib.request.Request('http://127.0.0.1:8765/events',headers={'Accept':'text/event-stream','Cache-Control':'no-cache'})
+   with urllib.request.urlopen(req,timeout=10) as response:
+    for line in response:
+     if not line.startswith(b'data:'): continue
+     snap=json.loads(line[5:].strip().decode('utf-8'))
+     now=time.time()
+     raw=(snap.get('packet') or {}).get('raw')
+     with upstream_lock:
+      previous_state=upstream_cache.get('state')
+      if snap.get('state')=='connected' and previous_state!='connected': upstream_connected_at=now
+      if snap.get('state')!='connected': upstream_connected_at=None
+      upstream_cache.clear(); upstream_cache.update(snap)
+      upstream_last_seen=now
+      if raw and raw!=upstream_last_raw:
+       upstream_packet_count+=1; upstream_last_raw=raw
+       upstream_history.append({'at':now,'telemetry':upstream_normalise(snap)})
+       if len(upstream_history)>600: del upstream_history[:-600]
+  except Exception:
+   time.sleep(1)
+
+def ensure_upstream_reader():
+ global upstream_started
+ with upstream_lock:
+  if upstream_started: return
+  upstream_started=True
+  threading.Thread(target=_upstream_reader,name='vrcontroller-sse',daemon=True).start()
+
+def upstream_status():
+ ensure_upstream_reader()
+ with upstream_lock:
+  snap=dict(upstream_cache)
+  age=time.time()-upstream_last_seen if upstream_last_seen else None
+  if age is None or age>3:
+   snap['state']='unavailable' if age is None else 'stale'
+  packet=snap.get('packet') or {}
+  return {'state':snap.get('state'),'address':snap.get('address'),'battery':snap.get('battery'),
+          'rate':snap.get('rate',0),'packet':packet,'events':snap.get('events',[]),
+          'config':snap.get('config',{}),'telemetry':upstream_normalise(snap),
+          'packet_count':upstream_packet_count,'packets_per_second':snap.get('rate',0),
+          'uptime_seconds':int(time.time()-upstream_connected_at) if upstream_connected_at else 0,
+          'last_seen_at':upstream_last_seen or None,'stream_age_seconds':round(age,2) if age is not None else None}
+
 def user_service_exists():
  result = run(['systemctl','--user','show','-p','LoadState','--value','vrcontroller.service'])
  return result['ok'] and result['stdout'].strip() not in ('', 'not-found')
@@ -170,6 +246,11 @@ class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
   path=urlparse(self.path).path
   if path=='/api/status': self.send_json(status()); return
+  if path=='/api/upstream/telemetry': self.send_json(upstream_status()); return
+  if path=='/api/upstream/history':
+   ensure_upstream_reader()
+   with upstream_lock: self.send_json({'history':list(upstream_history),'limit':600})
+   return
   if path=='/api/history':
    try:
     try: from .ble_session import session
