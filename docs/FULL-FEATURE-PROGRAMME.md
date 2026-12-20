@@ -1,0 +1,126 @@
+# Gear VR Control Center — Full Feature Programme
+
+Target hardware: Samsung Gear VR Controller ET-YO324 / SM-R324 on CachyOS.
+
+This document is the implementation checklist for the expanded control centre. A feature is **not implemented** merely because it appears here or in the UI. Hardware-dependent features must be validated against real controller packets before being marked complete.
+
+## Existing functionality
+
+- [x] Localhost-only dashboard and upstream daemon status bridge.
+- [x] Bluetooth discovery and upstream pairing command.
+- [x] Live upstream SSE telemetry mirror and bounded packet history.
+- [x] Raw sensor, touchpad and physical-button displays.
+- [x] Gyro uinput air-mouse prototype with sensitivity, smoothing, deadzone, inversion and bias calibration.
+- [x] Calibration capture and saved median reference offsets.
+- [x] JSON/CSV telemetry export and settings/profile backup.
+- [x] Diagnostics, daemon config editor and local preference profiles.
+- [ ] Physical end-to-end validation of the current gyro output and all sensor interpretations.
+
+## Motion and air-mouse suite
+
+- [ ] Independent horizontal and vertical sensitivity.
+- [ ] Configurable acceleration response curves (linear, gentle, exponential and custom).
+- [ ] Adjustable maximum pointer speed and angular-rate clamp.
+- [ ] Stationary bias estimator with confidence/stability gate; never silently recalibrate while moving.
+- [ ] Drift monitor showing raw rate, estimated bias, corrected rate and noise floor.
+- [ ] One-click recenter and explicit calibration countdown.
+- [ ] Calibration quality score, sample count, variance and save/redo feedback.
+- [ ] Deadzone modes: fixed, adaptive noise-floor and disabled.
+- [ ] Separate smoothing and response controls with a low-latency preset.
+- [ ] Axis mapping, inversion and yaw/pitch/roll selection after hardware-axis verification.
+- [ ] Optional pointer acceleration toggle and per-profile tuning.
+- [ ] Mouse button mapping and click/hold actions, with a clear emergency disable.
+- [ ] Motion pause toggle and global hotkey, where desktop permissions allow it.
+
+## Controller input suite
+
+- [ ] Complete physical button event viewer with press/release timestamps.
+- [ ] Editable mappings for trigger, home, back, click and volume buttons.
+- [ ] Short press, long press, double press and repeat actions.
+- [ ] Chorded button combinations with conflict detection.
+- [ ] Touchpad tap, click, swipe, directional swipe and hold gestures after coordinate semantics are verified.
+- [ ] Scroll mode with direction, speed and acceleration controls.
+- [ ] Per-application and per-game mapping profiles.
+- [ ] Mapping import/export and profile cloning.
+- [ ] Apply mappings through a supported uinput layer or upstream daemon configuration; do not imply local-only profiles are active mappings.
+
+## Virtual gamepad
+
+- [ ] Virtual gamepad uinput device, opt-in and independently enabled.
+- [ ] Verified button/axis layout and selectable presets.
+- [ ] Touchpad-to-stick and gyro-to-stick modes.
+- [ ] Configurable stick deadzone, response curve and sensitivity.
+- [ ] Button remapping and chord actions.
+- [ ] Device lifecycle cleanup on disable, shutdown and errors.
+- [ ] Compatibility checks for Steam Input and SDL, followed by real testing.
+- [ ] No automatic creation of a virtual device until the user enables it.
+
+## Sensor laboratory and diagnostics
+
+- [ ] Live three-axis accelerometer, gyroscope and magnetometer plots.
+- [ ] Noise-floor and stationary-stability measurements.
+- [ ] Sensor range, saturation and timestamp diagnostics.
+- [ ] Packet-rate, gaps, stale-stream detection and latency estimates.
+- [ ] Raw packet hex/field inspector with decoder-version annotation.
+- [ ] Touchpad coordinate visualizer with observed bounds and calibration.
+- [ ] Calibration comparison, history and reset.
+- [ ] Reproducible diagnostic bundle (JSON plus system/software metadata).
+- [ ] Session recorder with start/stop, bounded storage and CSV/JSON export.
+- [ ] Clear warning when values are raw or their units are not verified.
+
+## Bluetooth and daemon reliability
+
+- [ ] Connection lifecycle state machine and clear owner of the BLE connection.
+- [ ] Reconnect with bounded backoff and cancellation.
+- [ ] Stale connection detection and recoverable error messages.
+- [ ] Pair/connect/disconnect controls that delegate to the one supported daemon path.
+- [ ] Battery display only when the upstream source provides a verified value.
+- [ ] Daemon startup and shutdown diagnostics; never launch a second BLE owner.
+- [ ] Optional user-service setup and autostart, with explicit confirmation.
+- [ ] Connection and battery notifications where desktop notification support exists.
+
+## Desktop and application integration
+
+- [ ] System tray applet with connect state, gyro toggle, pause and quit.
+- [ ] Global hotkeys with collision detection and permission checks.
+- [ ] Start minimized and launch-at-login options.
+- [ ] Per-application profiles with explicit app matching and safe fallback.
+- [ ] Steam Input / SDL integration research and compatibility tests.
+- [ ] SteamVR/OpenVR/OpenXR bridge as a separate experimental milestone, only after stable input devices exist.
+
+## Interface and quality-of-life
+
+- [ ] Feature-focused home dashboard and controller status card.
+- [ ] Animated controller diagram with live button states.
+- [ ] Reusable control widgets, searchable settings and tooltips.
+- [ ] Light/dark/high-contrast themes and reduced-motion option.
+- [ ] Sensible presets: Precision, Balanced, Fast and Disabled.
+- [ ] Import/export for all profiles and calibration data.
+- [ ] Reset-to-default per feature and full settings validation.
+- [ ] Keyboard navigation, accessible labels and responsive layout.
+- [ ] Clear feature labels: Working, Experimental, Needs hardware test, Not available.
+
+## Engineering and validation
+
+- [ ] Unit tests for filters, bias estimator, response curves, mappings and profile migration.
+- [ ] API validation and bounds tests for every new setting.
+- [ ] UInput lifecycle tests using a mock device.
+- [ ] Frontend tests for settings load/save and feature state.
+- [ ] CI smoke tests on every push and pull request.
+- [ ] Hardware test checklist with captured packet fixtures (redacted of device identifiers).
+- [ ] Keep the dashboard bound to 127.0.0.1; do not expose its control API to a network.
+- [ ] Never issue undocumented BLE writes or firmware commands.
+
+## Delivery order
+
+1. Stabilise gyro drift: validate timestamp handling, raw bias, calibration quality, adaptive noise floor and emergency disable.
+2. Complete motion controls: independent axes, curves, speed limits, presets and live diagnostics.
+3. Implement real button/touchpad mapping through a single managed uinput layer.
+4. Implement opt-in virtual gamepad and verify Steam/SDL compatibility.
+5. Improve Bluetooth lifecycle and daemon recovery without opening a second BLE connection.
+6. Add tray, hotkeys and per-application profiles.
+7. Investigate VR runtime integration after the controller input path is stable.
+
+## Release rule
+
+Only mark a feature complete after its code, tests and required hardware validation exist. UI controls that only save preferences must be labelled as preferences, not as active controller functionality.
