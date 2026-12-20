@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-sudo pacman -S --needed python python-pip bluez bluez-utils
+sudo pacman -S --needed python python-pip python-evdev bluez bluez-utils
 mkdir -p "$HOME/.local/share/gearvr-control-center"
 cp -a app web requirements.txt launch.sh "$HOME/.local/share/gearvr-control-center/"
 python3 -m venv "$HOME/.local/share/gearvr-control-center/.venv"
