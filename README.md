@@ -19,6 +19,7 @@ The dashboard includes:
 - Start, stop, restart, enable and disable the `vrcontroller` systemd **user** service.
 - Invoke the upstream `vrcontroller pair` command.
 - Scan nearby BLE devices with Bleak, show RSSI/service UUID metadata, and flag likely ET-YO324 matches using its documented service UUID/name hints.
+- Explicitly connect to a selected BLE device, subscribe to the documented data characteristic, and display decoded notification snapshots through a local API. This is passive: the app sends no GATT writes or stream-start commands.
 - Fall back to `bluetoothctl` scanning when the Bleak backend is unavailable.
 - Check whether the upstream status page responds at `http://127.0.0.1:8765/`.
 - View recent `vrcontroller` journal entries.
@@ -29,9 +30,9 @@ The dashboard includes:
 
 ## Important limitations
 
-- BLE discovery is passive only: it does not connect, pair, write GATT commands or receive controller notifications.
-- The dashboard does not yet receive live BLE notifications. A provisional packet decoder exists as a library module, but it has not been checked against real controller captures.
-- The sensor page does not yet receive structured live coordinates or IMU values.
+- The direct BLE connection/notification path is newly implemented but has not been tested on the physical controller. Some firmware may require an acknowledgement-aware stream-start sequence; this build deliberately does not send it.
+- The 60-byte decoder is provisional and has not been checked against real controller captures.
+- Structured raw notification fields are shown when packets arrive; physical sensor units and touchpad coordinate packing remain unverified.
 - Air-mouse output, uinput virtual gamepad, live mapping application, calibration workflow and SteamVR/OpenXR integration are not implemented.
 - No physical-controller end-to-end test has been completed for this repository. Sensor scales, timestamp semantics and touchpad coordinate packing remain unverified.
 - The connection status is only a hint derived from the daemon's status page; it is not a direct BLE connection-state API.
