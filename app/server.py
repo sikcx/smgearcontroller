@@ -255,8 +255,8 @@ def _gyro_output_update(snapshot):
    k=1.0-smoothing
    gyro_smooth=[gyro_smooth[i]+k*(target[i]-gyro_smooth[i]) for i in range(2)]
    # Independent axis gain, then cap pointer velocity to avoid sudden jumps.
-   x_gain=max(0.05,min(10.0,float(tune.get('x_sensitivity',sensitivity))))
-   y_gain=max(0.05,min(10.0,float(tune.get('y_sensitivity',sensitivity))))
+   x_gain=max(0.05,min(10.0,sensitivity*float(tune.get('x_sensitivity',1.0))))
+   y_gain=max(0.05,min(10.0,sensitivity*float(tune.get('y_sensitivity',1.0))))
    dx=gyro_smooth[0]*dt*1.5*x_gain*(-1 if tune.get('invert_x') else 1)
    dy=gyro_smooth[1]*dt*1.5*y_gain*(-1 if tune.get('invert_y') else 1)
    max_speed=max(100.0,min(6000.0,float(tune.get('max_speed',1800.0))))
