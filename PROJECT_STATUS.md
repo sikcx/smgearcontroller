@@ -67,6 +67,10 @@ The sensor page shows passive raw BLE notifications when a direct BLE session is
 7. Validate all features against a physical ET-YO324 on CachyOS.
 8. Investigate VR runtime integration only after stable controller input is proven.
 
+## Air-mouse control expansion (2026-12-21)
+
+Added independent horizontal/vertical sensitivity, a configurable response-curve exponent, a maximum pointer-velocity cap, and physical trigger/touchpad-click mouse-button mappings (left/right/middle/disabled). Backend settings validation clamps numeric controls and validates button mappings. These are code-level implementations only; physical button edges, tuning feel and Wayland pointer behaviour still need validation.
+
 ## Sensor analysis expansion (2026-12-21)
 
 Added a rolling sensor-analysis API and live Sensor Status panel. It summarizes up to 180 recent packets with per-axis sample count, mean, standard deviation, minimum and maximum for gyroscope, accelerometer and magnetometer raw counts. It also estimates packet interval, timing jitter and large gaps. These are descriptive raw-count statistics only; they do not claim calibrated units or verified stationary detection. Physical-device validation remains outstanding.
