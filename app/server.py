@@ -177,7 +177,9 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/devices':
    with lock: self.send_json(scan_cache); return
   if path=='/api/logs':
-   r=run(['journalctl','--user','-u','vrcontroller.service','-n','100','--no-pager'],timeout=5)\n   if not user_service_exists():\n    try: r={'ok':True,'stdout':DAEMON_LOG.read_text(errors='replace')[-20000:] if DAEMON_LOG.exists() else 'No dashboard-managed daemon log yet.','stderr':''}\n    except Exception as e: r={'ok':False,'stdout':'','stderr':str(e)}\n   self.send_json(r); return
+   r=run(['journalctl','--user','-u','vrcontroller.service','-n','100','--no-pager'],timeout=5)
+   if not user_service_exists():
+    try: r={'ok':True,'stdout':DAEMON_LOG.read_text(errors='replace')[-20000:] if DAEMON_LOG.exists() else 'No dashboard-managed daemon log yet.','stderr':''}\n    except Exception as e: r={'ok':False,'stdout':'','stderr':str(e)}\n   self.send_json(r); return
   if path=='/api/config':
    self.send_json({'path':str(CONFIG_TOML),'exists':CONFIG_TOML.exists(),'content':CONFIG_TOML.read_text() if CONFIG_TOML.exists() else ''}); return
   file=WEB/'index.html' if path=='/' else (WEB/path.lstrip('/'))
