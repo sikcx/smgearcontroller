@@ -9,7 +9,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 ### Implemented in this repository
 
 - Responsive dark-violet GUI with overview, Bluetooth, sensor-status, input-reference, calibration, air-mouse, gamepad, profiles, daemon-config and logs pages.
-- Daemon user-service controls: start, stop, restart, enable and disable.
+- Daemon controls: start/stop/restart through an installed systemd user service, with direct-process fallback when no service exists; enable/disable requires a service.
 - Upstream pairing command.
 - Passive BLE discovery via Bleak, including RSSI, advertised service UUIDs and likely-controller matching; `bluetoothctl` fallback remains available.
 - Explicit opt-in BLE GATT connection and notification subscription to the documented data characteristic; no vendor writes or stream-start commands are sent.
@@ -17,7 +17,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Daemon status-page reachability check and status excerpt.
 - TOML config read/write.
 - Dashboard preference/profile persistence.
-- Recent user-service journal view.
+- Recent daemon logs from journald or the dashboard-managed process log.
 - Local-only HTTP binding at `127.0.0.1:8766`.
 - Removed wildcard CORS and bounded JSON POST bodies to 64 KiB.
 - Offline smoke tests for Python syntax, dashboard page presence and key API safety properties.
