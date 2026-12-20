@@ -42,6 +42,9 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("/api/history", source)
         self.assertIn("/api/export", source)
         self.assertIn("/api/import", source)
+        self.assertIn("/api/upstream/telemetry", source)
+        self.assertIn("/api/upstream/history", source)
+        self.assertIn("http://127.0.0.1:8765/events", source)
 
     def test_backend_is_localhost_only(self):
         source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
