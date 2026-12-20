@@ -1,43 +1,52 @@
 # Project status
 
-This repository targets the Samsung Gear VR Controller ET-YO324 on CachyOS Linux.
+Target: Samsung Gear VR Controller **ET-YO324 / SM-R324**, CachyOS Linux.
 
-## Current packaged build
+## Current repository state
 
-The latest known packaged build is a Python dashboard wrapper around the upstream `vrcontroller` daemon. It is not a standalone controller driver.
+The repository contains a Python localhost dashboard, a responsive web interface, CachyOS install/launch scripts, and ET-YO324 protocol research notes. The app wraps the existing upstream `vrcontroller` daemon; it is not a standalone driver.
 
-The dashboard build includes:
-- Dark purple responsive interface with navigation for overview, Bluetooth, sensor studio, input mapping, calibration, air mouse, gamepad, SteamVR/OpenXR, profiles, appearance, logs and settings.
-- Controls for the upstream user service (start, stop, restart, enable and disable).
-- A command to run the upstream pairing flow.
-- Bluetooth device scanning through BlueZ.
-- A status query to the upstream daemon at `127.0.0.1:8765`.
-- Local settings and profiles under `~/.config/gearvr-control-center/`.
-- Viewing and editing `~/.config/vrcontroller/config.toml`.
-- Reading the upstream service journal.
-- A CachyOS-oriented install and launch flow.
+### Implemented in this repository
 
-## Not yet implemented or hardware-verified
+- Responsive dark-violet GUI with overview, Bluetooth, sensor-status, input-reference, calibration, air-mouse, gamepad, profiles, daemon-config and logs pages.
+- Daemon user-service controls: start, stop, restart, enable and disable.
+- Upstream pairing command.
+- BlueZ scan via `bluetoothctl`.
+- Daemon status-page reachability check and status excerpt.
+- TOML config read/write.
+- Dashboard preference/profile persistence.
+- Recent user-service journal view.
+- Local-only HTTP binding at `127.0.0.1:8766`.
 
-The following must not be considered working features yet:
-- A standalone ET-YO324 BLE driver.
-- Verified parsing of controller IMU, touchpad, button and battery reports.
-- Gyro air-mouse output.
-- Virtual gamepad output through uinput.
-- SteamVR/OpenVR/OpenXR runtime integration.
-- Applying custom input mappings to live controller events.
-- Physical-controller end-to-end testing and automated tests.
+### Not implemented or not verified
 
-Some dashboard pages are planned-feature screens rather than completed integrations. Telemetry depends on the upstream daemon and has not been verified against the user's hardware.
+- Direct BLE transport and automatic reconnect.
+- A native ET-YO324 packet decoder in this repository.
+- Structured live touchpad, button, battery and IMU telemetry in the dashboard.
+- Gyro orientation/air-mouse output.
+- Virtual gamepad through uinput.
+- Live custom mapping application.
+- Calibration UI or calibration algorithm.
+- SteamVR/OpenVR/OpenXR integration.
+- Physical-controller end-to-end test on CachyOS.
+- Automated test suite / CI.
+
+The sensor, calibration, air-mouse and gamepad pages are honest placeholders or links to upstream status information, not completed features. See `docs/ET-YO324-PROTOCOL-NOTES.md` for public protocol research and the proposed implementation sequence.
 
 ## Next milestones
 
-1. Run install and smoke tests on CachyOS.
-2. Verify pairing and live telemetry with an ET-YO324 controller.
-3. Document observed BLE reports and add parser tests.
-4. Implement and test uinput-based mouse/gamepad output.
-5. Validate VR runtime integration and document supported setups.
+1. Add tests for the HTTP API, config persistence and static UI.
+2. Add a pure ET-YO324 packet decoder with recorded fixtures.
+3. Add a BLE transport layer with acknowledgement-aware streaming and reconnect handling.
+4. Expose structured telemetry to the dashboard.
+5. Implement gyro orientation and optional uinput output behind explicit enable/disable controls.
+6. Validate all features against a physical ET-YO324 on CachyOS.
+7. Investigate VR runtime integration only after stable controller input is proven.
 
-## Safety and scope
+## Validation status
 
-The dashboard is intended to bind to localhost only. Do not expose its control interface to an untrusted network.
+No physical ET-YO324 test has been performed by this repository's maintainers in this environment. Protocol details are attributed to external public references and must be checked against real hardware and firmware revisions.
+
+## Security
+
+The dashboard is intended for localhost use only. Keep it bound to `127.0.0.1`; do not expose its command API to untrusted networks.
