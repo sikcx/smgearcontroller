@@ -4,7 +4,7 @@ Target: Samsung Gear VR Controller **ET-YO324 / SM-R324**, CachyOS Linux.
 
 ## Current repository state
 
-The repository contains a Python localhost dashboard, a responsive web interface, CachyOS install/launch scripts, and ET-YO324 protocol research notes. The app wraps the existing upstream `vrcontroller` daemon; it is not a standalone driver.
+The repository contains a Python localhost dashboard, a responsive web interface, CachyOS install/launch scripts, ET-YO324 protocol research notes, offline smoke tests and a GitHub Actions workflow. The app wraps the existing upstream `vrcontroller` daemon; it is not a standalone driver.
 
 ### Implemented in this repository
 
@@ -17,6 +17,9 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Dashboard preference/profile persistence.
 - Recent user-service journal view.
 - Local-only HTTP binding at `127.0.0.1:8766`.
+- Removed wildcard CORS and bounded JSON POST bodies to 64 KiB.
+- Offline smoke tests for Python syntax, dashboard page presence and key API safety properties.
+- GitHub Actions workflow configured to run the smoke tests.
 
 ### Not implemented or not verified
 
@@ -29,13 +32,13 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Calibration UI or calibration algorithm.
 - SteamVR/OpenVR/OpenXR integration.
 - Physical-controller end-to-end test on CachyOS.
-- Automated test suite / CI.
+- Passing CI run has not yet been observed.
 
 The sensor, calibration, air-mouse and gamepad pages are honest placeholders or links to upstream status information, not completed features. See `docs/ET-YO324-PROTOCOL-NOTES.md` for public protocol research and the proposed implementation sequence.
 
 ## Next milestones
 
-1. Add tests for the HTTP API, config persistence and static UI.
+1. Confirm the smoke-test workflow passes.
 2. Add a pure ET-YO324 packet decoder with recorded fixtures.
 3. Add a BLE transport layer with acknowledgement-aware streaming and reconnect handling.
 4. Expose structured telemetry to the dashboard.
