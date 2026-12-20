@@ -16,6 +16,68 @@ PROFILES = CFG/'profiles.json'
 CONFIG_TOML = VR_CFG/'config.toml'
 lock = threading.Lock()
 scan_cache = {'items': [], 'updated': 0, 'scanning': False}
+daemon_lock = threading.Lock()
+daemon_process = None
+DAEMON_LOG = CFG/'vrcontroller.log'
+
+def user_service_exists():
+ result = run(['systemctl','--user','show','-p','LoadState','--value','vrcontroller.service'])
+ return result['ok'] and result['stdout'].strip() not in ('', 'not-found')
+
+def daemon_target():
+ """Find the upstream checkout or installed CLI without guessing arbitrary paths."""
+ binary = shutil.which('vrcontroller')
+ if binary:
+  return [binary, '-v'], None
+ configured = os.environ.get('VRCONTROLLER_DIR')
+ candidates = [Path(configured).expanduser()] if configured else []
+ home = Path.home()
+ candidates += [home/'Samsung-VR-Controller', home/'src'/'Samsung-VR-Controller',
+                home/'Projects'/'Samsung-VR-Controller', home/'git'/'Samsung-VR-Controller']
+ for directory in candidates:
+  if not directory.is_dir(): continue
+  python = directory/'.venv'/'bin'/'python'
+  if python.is_file():
+   return [str(python), '-m', 'vrcontroller', '-v'], str(directory)
+ return None, None
+
+def start_daemon():
+ global daemon_process
+ if user_service_exists():
+  return run(['systemctl','--user','start','vrcontroller.service'],timeout=15)
+ with daemon_lock:
+  if daemon_process is not None and daemon_process.poll() is None:
+   return {'ok':True,'stdout':'vrcontroller is already running (started by this dashboard).','stderr':''}
+  command, cwd = daemon_target()
+  if not command:
+   return {'ok':False,'stdout':'','stderr':(
+    'No vrcontroller systemd user service or upstream checkout was found. '
+    'Set VRCONTROLLER_DIR to the Samsung-VR-Controller folder, or install the vrcontroller command.')}
+  try:
+   DAEMON_LOG.parent.mkdir(parents=True,exist_ok=True)
+   log = DAEMON_LOG.open('ab')
+   daemon_process = subprocess.Popen(command,cwd=cwd,stdin=subprocess.DEVNULL,
+                                      stdout=log,stderr=subprocess.STDOUT,
+                                      start_new_session=True)
+   time.sleep(0.35)
+   if daemon_process.poll() is not None:
+    return {'ok':False,'stdout':'','stderr':f'vrcontroller exited during startup. Check {DAEMON_LOG}'}
+   return {'ok':True,'stdout':f'Started vrcontroller directly (PID {daemon_process.pid}). Log: {DAEMON_LOG}','stderr':''}
+  except Exception as exc:
+   return {'ok':False,'stdout':'','stderr':str(exc)}
+
+def stop_daemon():
+ global daemon_process
+ if user_service_exists():
+  return run(['systemctl','--user','stop','vrcontroller.service'],timeout=15)
+ with daemon_lock:
+  if daemon_process is None or daemon_process.poll() is not None:
+   return {'ok':False,'stdout':'','stderr':'No dashboard-managed vrcontroller process is running.'}
+  daemon_process.terminate()
+  try: daemon_process.wait(timeout=5)
+  except subprocess.TimeoutExpired:
+   daemon_process.kill(); daemon_process.wait(timeout=3)
+  return {'ok':True,'stdout':'Stopped dashboard-managed vrcontroller.','stderr':''}
 
 DEFAULTS = {
  'active_profile':'Default', 'sensitivity':1.0, 'deadzone':0.08, 'invert_x':False,
@@ -41,7 +103,7 @@ def run(args, timeout=8):
  except subprocess.TimeoutExpired: return {'ok':False,'code':124,'stdout':'','stderr':'Command timed out'}
 
 def status():
- svc=run(['systemctl','--user','is-active','vrcontroller'])
+ svc=run(['systemctl','--user','is-active','vrcontroller.service'])\n managed = daemon_process is not None and daemon_process.poll() is None\n if not user_service_exists(): svc={'ok':managed,'stdout':'running (dashboard)' if managed else 'not installed','stderr':''}
  try:
   req=urllib.request.Request('http://127.0.0.1:8765/',headers={'User-Agent':'GearVR-Control-Center/1.0'})
   with urllib.request.urlopen(req,timeout=1.5) as r:
@@ -115,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/devices':
    with lock: self.send_json(scan_cache); return
   if path=='/api/logs':
-   r=run(['journalctl','--user','-u','vrcontroller','-n','100','--no-pager'],timeout=5); self.send_json(r); return
+   r=run(['journalctl','--user','-u','vrcontroller.service','-n','100','--no-pager'],timeout=5)\n   if not user_service_exists():\n    try: r={'ok':True,'stdout':DAEMON_LOG.read_text(errors='replace')[-20000:] if DAEMON_LOG.exists() else 'No dashboard-managed daemon log yet.','stderr':''}\n    except Exception as e: r={'ok':False,'stdout':'','stderr':str(e)}\n   self.send_json(r); return
   if path=='/api/config':
    self.send_json({'path':str(CONFIG_TOML),'exists':CONFIG_TOML.exists(),'content':CONFIG_TOML.read_text() if CONFIG_TOML.exists() else ''}); return
   file=WEB/'index.html' if path=='/' else (WEB/path.lstrip('/'))
@@ -154,12 +216,19 @@ class Handler(BaseHTTPRequestHandler):
     if not scan_cache['scanning']: threading.Thread(target=scan_worker,daemon=True).start()
    self.send_json({'ok':True,'message':'Bluetooth scan started'}); return
   if path=='/api/action':
-   action=data.get('action'); cmds={
-    'start':['systemctl','--user','start','vrcontroller'], 'stop':['systemctl','--user','stop','vrcontroller'],
-    'restart':['systemctl','--user','restart','vrcontroller'], 'pair':['vrcontroller','pair'],
-    'enable':['systemctl','--user','enable','vrcontroller'], 'disable':['systemctl','--user','disable','vrcontroller']}
-   if action not in cmds: self.send_json({'ok':False,'error':'Unknown action'},400); return
-   result=run(cmds[action],timeout=15); self.send_json(result); return
+   action=data.get('action')
+   if action=='start': result=start_daemon()
+   elif action=='stop': result=stop_daemon()
+   elif action=='restart':
+    stopped=stop_daemon()
+    result=start_daemon() if stopped['ok'] or 'No dashboard-managed' in stopped.get('stderr','') else stopped
+   elif action in ('enable','disable'):
+    result=run(['systemctl','--user',action,'vrcontroller.service'],timeout=15) if user_service_exists() else {'ok':False,'stdout':'','stderr':'No vrcontroller systemd user service is installed; direct launch does not need enable/disable.'}
+   elif action=='pair':
+    binary=shutil.which('vrcontroller')
+    result=run([binary,'pair'],timeout=15) if binary else {'ok':False,'stdout':'','stderr':'The vrcontroller CLI is not on PATH. Pair using the upstream project instructions, then start the daemon.'}
+   else: self.send_json({'ok':False,'error':'Unknown action'},400); return
+   self.send_json(result); return
   if path=='/api/settings':
    old=read_json(SETTINGS,DEFAULTS); old.update(data); write_json(SETTINGS,old); self.send_json({'ok':True,'settings':old}); return
   if path=='/api/profiles':
