@@ -88,9 +88,11 @@ def _keyboard_output_update(snapshot):
    if keyboard_suspended:
     if not pressed: keyboard_suspended=False
     else:
-     for code in keyboard_active_keys | keyboard_toggled_keys:
-      keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
-     keyboard_device.syn(); keyboard_active_keys=set(); keyboard_toggled_keys=set()
+     if keyboard_device is not None:
+      for code in keyboard_active_keys | keyboard_toggled_keys:
+       if hasattr(ecodes,code): keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+      keyboard_device.syn()
+     keyboard_active_keys=set(); keyboard_toggled_keys=set()
      keyboard_previous_buttons=pressed
      return
    bindings=config.get('bindings',{})
