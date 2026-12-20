@@ -108,7 +108,7 @@ def _gyro_output_update(snapshot):
    k=1.0-smoothing
    gyro_smooth=[gyro_smooth[i]+k*(target[i]-gyro_smooth[i]) for i in range(2)]
    # Integrate angular-rate counts over the real controller sample interval.
-   scale=0.025*sensitivity
+   scale=0.15*sensitivity
    dx=gyro_smooth[0]*dt*scale*(-1 if tune.get('invert_x') else 1)
    dy=gyro_smooth[1]*dt*scale*(-1 if tune.get('invert_y') else 1)
    out=[]
