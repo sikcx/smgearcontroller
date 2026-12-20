@@ -37,6 +37,63 @@ gyro_last_timestamp = None
 gyro_smooth = [0.0, 0.0]
 gyro_remainder = [0.0, 0.0]
 
+# Optional virtual keyboard output. It consumes the existing daemon stream only.
+keyboard_lock = threading.Lock()
+keyboard_device = None
+keyboard_active_keys = set()
+KEYBOARD_BUTTONS = ('trigger','home','back','vol_up','vol_down')
+KEYBOARD_ALLOWED = {
+ 'KEY_A','KEY_B','KEY_C','KEY_D','KEY_E','KEY_F','KEY_G','KEY_H','KEY_I','KEY_J',
+ 'KEY_K','KEY_L','KEY_M','KEY_N','KEY_O','KEY_P','KEY_Q','KEY_R','KEY_S','KEY_T',
+ 'KEY_U','KEY_V','KEY_W','KEY_X','KEY_Y','KEY_Z',
+ 'KEY_0','KEY_1','KEY_2','KEY_3','KEY_4','KEY_5','KEY_6','KEY_7','KEY_8','KEY_9',
+ 'KEY_SPACE','KEY_ENTER','KEY_ESC','KEY_TAB','KEY_BACKSPACE','KEY_DELETE',
+ 'KEY_UP','KEY_DOWN','KEY_LEFT','KEY_RIGHT','KEY_HOME','KEY_END','KEY_PAGEUP','KEY_PAGEDOWN',
+ 'KEY_LEFTCTRL','KEY_RIGHTCTRL','KEY_LEFTALT','KEY_RIGHTALT','KEY_LEFTSHIFT','KEY_RIGHTSHIFT',
+ 'KEY_LEFTMETA','KEY_RIGHTMETA','KEY_F1','KEY_F2','KEY_F3','KEY_F4','KEY_F5','KEY_F6',
+ 'KEY_F7','KEY_F8','KEY_F9','KEY_F10','KEY_F11','KEY_F12',
+ 'KEY_VOLUMEUP','KEY_VOLUMEDOWN','KEY_MUTE','KEY_PLAYPAUSE','KEY_NEXTSONG','KEY_PREVIOUSSONG'
+}
+
+def _keyboard_output_update(snapshot):
+ """Emit safe, allowlisted keyboard press/release events from controller buttons."""
+ global keyboard_device, keyboard_active_keys
+ settings=read_json(SETTINGS,DEFAULTS)
+ config=settings.get('keyboard',{})
+ with keyboard_lock:
+  try:
+   if not config.get('enabled',False):
+    if keyboard_device is not None:
+     for code in keyboard_active_keys:
+      keyboard_device.write(__import__('evdev').ecodes.EV_KEY,code,0)
+     keyboard_device.syn(); keyboard_device.close()
+    keyboard_device=None; keyboard_active_keys=set()
+    return
+   from evdev import UInput, ecodes
+   buttons=(snapshot.get('packet') or {}).get('buttons') or []
+   if not isinstance(buttons,list): buttons=[]
+   bindings=config.get('bindings',{})
+   wanted=set()
+   for button in KEYBOARD_BUTTONS:
+    if button in buttons:
+     combo=bindings.get(button,[])
+     if isinstance(combo,list):
+      wanted.update(code for code in combo if isinstance(code,str) and code in KEYBOARD_ALLOWED and hasattr(ecodes,code))
+   if keyboard_device is None:
+    codes=[getattr(ecodes,name) for name in sorted(KEYBOARD_ALLOWED) if hasattr(ecodes,name)]
+    keyboard_device=UInput({ecodes.EV_KEY:codes},name='Gear VR Keyboard')
+   for code in sorted(keyboard_active_keys-wanted):
+    keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+   for code in sorted(wanted-keyboard_active_keys):
+    keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),1)
+   if wanted != keyboard_active_keys: keyboard_device.syn()
+   keyboard_active_keys=wanted
+  except Exception:
+   if keyboard_device is not None:
+    try: keyboard_device.close()
+    except Exception: pass
+   keyboard_device=None; keyboard_active_keys=set()
+
 def upstream_normalise(snapshot):
  packet = snapshot.get('packet') or {}
  imu = packet.get('imu') or []
@@ -143,6 +200,7 @@ def _upstream_reader():
      now=time.time()
      raw=(snap.get('packet') or {}).get('raw')
      _gyro_output_update(snap)
+   _keyboard_output_update(snap)
      with upstream_lock:
       previous_state=upstream_cache.get('state')
       if snap.get('state')=='connected' and previous_state!='connected': upstream_connected_at=now
@@ -245,6 +303,7 @@ DEFAULTS = {
  'advanced': {'status_port':8765,'autostart':False,'verbose':False},
  'air_mouse': {'enabled':False,'sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'invert_x':False,'invert_y':False},
  'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
+ 'keyboard': {'enabled':False,'bindings':{'trigger':['KEY_ENTER'],'home':['KEY_LEFTMETA'],'back':['KEY_ESC'],'vol_up':['KEY_VOLUMEUP'],'vol_down':['KEY_VOLUMEDOWN']}},
 }
 
 def read_json(path, default):
