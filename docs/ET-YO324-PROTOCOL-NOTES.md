@@ -32,6 +32,10 @@ The newer hardware notes describe an ordering-sensitive start sequence: send `08
 
 Do not send undocumented commands. In particular, avoid the controller's firmware-update service and experimental calibration commands.
 
+## Decoder status in this repository
+
+A provisional pure-Python decoder now lives in `app/protocol.py`. It validates the 60-byte length, unpacks three raw IMU samples and raw magnetometer values, preserves touchpad bytes, decodes the documented button mask, and only reports battery percentage when the raw value is in the 0–100 range. It intentionally does not apply physical units, infer touchpad coordinate scaling, or claim that the field layout is confirmed for every firmware revision. Synthetic tests are in `tests/test_protocol.py`; these validate parser behaviour, not the controller protocol itself.
+
 ## Implementation plan
 
 1. Add a transport abstraction (BlueZ/BLE) that can be tested independently of the UI.
