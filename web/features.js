@@ -6,8 +6,23 @@ async function loadExtraSettings(){extraSettings=await readSettings()}
 async function persistExtraSettings(){const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(extraSettings)});if(!r.ok)throw Error('Could not save settings')}
 async function loadCalibration(){try{const r=await fetch('/api/calibration');byId('calSaved').textContent=JSON.stringify(await r.json(),null,2)}catch(e){byId('calSaved').textContent=e.message}}
 async function runCalibration(){const samples=[];byId('calProgress').textContent='Capturing';byId('calMessage').textContent='Hold the controller still. Collecting raw samples…';try{for(let i=0;i<20;i++){const r=await fetch('/api/upstream/telemetry');const d=await r.json();const s=d.telemetry?.samples?.[0];if(s)samples.push(s);byId('calProgress').textContent=Math.round((i+1)*5)+'%';await new Promise(resolve=>setTimeout(resolve,250))}if(samples.length<3)throw Error('No usable samples. Connect over Bluetooth and wait for notifications.');const r=await fetch('/api/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples})});const d=await r.json();if(!r.ok)throw Error(d.error||'Calibration failed');byId('calSaved').textContent=JSON.stringify(d.calibration,null,2);byId('calProgress').textContent='Saved';byId('calMessage').textContent=samples.length+' samples averaged. Offsets are reference-only.'}catch(e){byId('calProgress').textContent='Failed';byId('calMessage').textContent=e.message}}
-async function loadAirMouse(){await loadExtraSettings();const a=extraSettings.air_mouse||{};byId('airEnabled').checked=!!a.enabled;byId('airSens').value=a.sensitivity??1;byId('airSmooth').value=a.smoothing??.35;byId('airInvertX').checked=!!a.invert_x;byId('airInvertY').checked=!!a.invert_y;byId('airSensOut').textContent=Number(byId('airSens').value).toFixed(2)+'×'}
-async function saveAirMouse(){extraSettings.air_mouse={enabled:byId('airEnabled').checked,sensitivity:Number(byId('airSens').value),smoothing:Number(byId('airSmooth').value),invert_x:byId('airInvertX').checked,invert_y:byId('airInvertY').checked};try{await persistExtraSettings();byId('gyroPreview').textContent=byId('airEnabled').checked?'Saved. Gyro mouse enabled; move the controller to move the pointer.':'Saved. Gyro mouse disabled.';refreshAirMouseStatus()}catch(e){alert(e.message)}}
+async function calibrateGyro(){
+ const samples=[];byId('airStatus').textContent='Calibrating — hold the controller completely still…';
+ const end=Date.now()+3000;
+ try{
+  while(Date.now()<end){
+   const d=await (await fetch('/api/upstream/telemetry',{cache:'no-store'})).json();
+   for(const s of (d.telemetry?.samples||[])){if(s?.gyroscope_raw&&s?.accelerometer_raw)samples.push({gyroscope_raw:s.gyroscope_raw,accelerometer_raw:s.accelerometer_raw})}
+   await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  if(samples.length<12)throw Error('Not enough fresh IMU samples. Check the controller connection.');
+  const r=await fetch('/api/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples})});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Calibration failed');
+  byId('airStatus').textContent='Calibration saved from '+samples.length+' IMU samples. Gyro bias compensation is active.';
+ }catch(e){byId('airStatus').textContent='Calibration failed: '+e.message}
+}
+async function loadAirMouse(){await loadExtraSettings();const a=extraSettings.air_mouse||{};byId('airEnabled').checked=!!a.enabled;byId('airSens').value=a.sensitivity??1;byId('airSmooth').value=a.smoothing??.55;byId('airInvertX').checked=!!a.invert_x;byId('airInvertY').checked=!!a.invert_y;byId('airSensOut').textContent=Number(byId('airSens').value).toFixed(2)+'×'}
+async function saveAirMouse(){extraSettings.air_mouse={enabled:byId('airEnabled').checked,sensitivity:Number(byId('airSens').value),smoothing:Number(byId('airSmooth').value),deadzone:18,invert_x:byId('airInvertX').checked,invert_y:byId('airInvertY').checked};try{await persistExtraSettings();byId('gyroPreview').textContent=byId('airEnabled').checked?'Saved. Gyro mouse enabled; move the controller to move the pointer.':'Saved. Gyro mouse disabled.';refreshAirMouseStatus()}catch(e){alert(e.message)}}
 byId('airSens').addEventListener('input',()=>byId('airSensOut').textContent=Number(byId('airSens').value).toFixed(2)+'×');
 async function refreshAirMouseStatus(){try{const d=await (await fetch('/api/airmouse/status')).json();const el=byId('airStatus');if(el)el.textContent=d.error?'Output error: '+d.error:d.active?'Active · '+(d.device||'uinput device'):d.available===false?'Unavailable · install python-evdev / check /dev/uinput':'Waiting for enabled setting and fresh IMU packets'}catch(e){byId('airStatus').textContent=e.message}}
 async function loadGamepad(){await loadExtraSettings();const g=extraSettings.gamepad||{};byId('gameLayout').value=g.layout||'standard';byId('gameDeadzone').value=g.deadzone??.08}
