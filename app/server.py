@@ -489,13 +489,31 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/calibration': self.send_json(read_json(CALIBRATION,{'samples':0,'accelerometer_offset':None,'gyroscope_offset':None,'updated':None})); return
   if path=='/api/diagnostics':
    checks={}
-   for name,cmd in [('bluetoothctl',['bluetoothctl','--version']),('uinput',['test','-c','/dev/uinput']),('python',['python3','--version'])]:
+   for name,cmd in [('bluetoothctl',['bluetoothctl','--version']),('uinput',['test','-c','/dev/uinput']),('python',['python3','--version']),('systemd-user',['systemctl','--user','--version'])]:
     checks[name]=run(cmd,timeout=3)
    try:
     import bleak
     checks['bleak']={'ok':True,'stdout':getattr(bleak,'__version__','installed'),'stderr':''}
    except Exception as exc: checks['bleak']={'ok':False,'stdout':'','stderr':str(exc)}
-   self.send_json({'platform':__import__('platform').platform(),'python':__import__('sys').version.split()[0],'checks':checks,'daemon':status()}); return
+   try:
+    import evdev
+    checks['python-evdev']={'ok':True,'stdout':getattr(evdev,'__version__','importable'),'stderr':''}
+   except Exception as exc: checks['python-evdev']={'ok':False,'stdout':'','stderr':str(exc)}
+   try:
+    st=os.stat('/dev/uinput'); access=os.access('/dev/uinput',os.R_OK|os.W_OK)
+    checks['uinput-permissions']={'ok':access,'stdout':f'mode={oct(st.st_mode & 0o777)} uid={st.st_uid} gid={st.st_gid} readable/writable={access}','stderr':''}
+   except Exception as exc: checks['uinput-permissions']={'ok':False,'stdout':'','stderr':str(exc)}
+   try:
+    import grp
+    groups=[grp.getgrgid(g).gr_name for g in os.getgroups()]
+    checks['input-group']={'ok':'input' in groups,'stdout':', '.join(groups) or 'No supplementary groups','stderr':''}
+   except Exception as exc: checks['input-group']={'ok':False,'stdout':'','stderr':str(exc)}
+   live=upstream_status()
+   checks['controller-stream']={'ok':live.get('state')=='connected' and (live.get('stream_age_seconds') or 99)<3,'stdout':f"state={live.get('state')} packets={live.get('packet_count')} rate={live.get('packets_per_second')}Hz age={live.get('stream_age_seconds')}s",'stderr':''}
+   checks['gyro-output']={'ok':bool(gyro_output.get('active')),'stdout':str(gyro_output),'stderr':''}
+   with keyboard_lock:
+    checks['keyboard-output']={'ok':keyboard_device is not None,'stdout':f"enabled={bool(read_json(SETTINGS,DEFAULTS).get('keyboard',{}).get('enabled'))} active_keys={sorted(keyboard_active_keys)} suspended={keyboard_suspended}",'stderr':''}
+   self.send_json({'platform':__import__('platform').platform(),'python':__import__('sys').version.split()[0],'checks':checks,'daemon':status(),'telemetry':{'state':live.get('state'),'packet_count':live.get('packet_count'),'rate':live.get('packets_per_second'),'stream_age_seconds':live.get('stream_age_seconds')}}); return
   if path=='/api/profiles': self.send_json(read_json(PROFILES,{'Default':DEFAULTS})); return
   if path=='/api/devices':
    with lock: self.send_json(scan_cache); return
