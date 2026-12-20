@@ -97,8 +97,10 @@ def _gyro_output_update(snapshot):
    offset=calibration.get('gyroscope_offset') or {}
    tune=settings
    sensitivity=max(0.05,min(10.0,float(tune.get('sensitivity',1.0))))
-   smoothing=max(0.0,min(0.95,float(tune.get('smoothing',0.15))))
-   deadzone=max(0.0,min(80.0,float(tune.get('deadzone',4.0))))
+   smoothing_value=float(tune.get('smoothing',0.15))
+   smoothing=0.15 if abs(smoothing_value-0.55)<0.0001 else max(0.0,min(0.95,smoothing_value))
+   deadzone_value=float(tune.get('deadzone',4.0))
+   deadzone=4.0 if abs(deadzone_value-18.0)<0.0001 else max(0.0,min(80.0,deadzone_value))
    # Yaw (Z) drives horizontal movement; pitch (X) drives vertical.
    raw=[avg[2]-float(offset.get('z',0)), avg[0]-float(offset.get('x',0))]
    target=[]
