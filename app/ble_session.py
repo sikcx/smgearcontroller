@@ -92,6 +92,7 @@ class BleSession:
                 self._state = "disconnected"
                 self._client = None
                 self._address = None
+                self._connected_at = None
 
         client = BleakClient(address, disconnected_callback=disconnected)
         try:
@@ -141,6 +142,7 @@ class BleSession:
             self._state = "disconnected"
             self._client = None
             self._address = None
+            self._connected_at = None
         return self.snapshot()
 
     async def _disconnect(self) -> None:
@@ -156,7 +158,6 @@ class BleSession:
                     self._client = None
                     self._address = None
                     self._state = "disconnected"
-                    self._connected_at = None
                     self._connected_at = None
 
     def history(self, limit: int = 300) -> list[dict[str, Any]]:
