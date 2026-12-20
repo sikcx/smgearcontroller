@@ -88,3 +88,14 @@ async function releaseKeyboardNow(){
   byId('keyboardState').textContent=d.message;
  }catch(e){byId('keyboardState').textContent=e.message}
 }
+
+function applyKeyboardPreset(combo){
+ const target=prompt('Which controller button? trigger, click, home, back, vol_up, vol_down','trigger');
+ if(!target||!KEYBOARD_BUTTONS.includes(target))return;
+ byId('kb_'+target).value=combo;
+ byId('keyboardState').textContent='Preset loaded into '+target+'. Press Save keyboard bindings to apply.';
+}
+function clearKeyboardBindings(){
+ for(const name of KEYBOARD_BUTTONS)byId('kb_'+name).value='';
+ byId('keyboardState').textContent='All fields cleared. Save keyboard bindings to apply.';
+}
