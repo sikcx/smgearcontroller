@@ -11,7 +11,7 @@ The dashboard includes:
 - Sensor-status page linking to the upstream live telemetry page.
 - Upstream default input reference and a direct TOML config editor.
 - Interactive raw-sensor baseline capture with saved reference offsets.
-- Gyro tuning preview with sensitivity, smoothing and axis inversion preferences (preview only; no pointer injection).
+- Gyro air-mouse output through Linux uinput, with sensitivity, smoothing, motion deadzone, axis inversion and a stationary gyro-bias calibration action.
 - Physical button-state monitor and gamepad layout/deadzone preference tester (no virtual uinput device is created).
 - Editable dashboard mapping profiles stored locally; applying them to the upstream daemon is not yet wired.
 - System diagnostics for Python, Bleak, Bluetooth CLI, `/dev/uinput` availability and daemon reachability.
@@ -43,7 +43,7 @@ The dashboard includes:
 - Structured raw notification fields are shown when packets arrive; physical sensor units and touchpad coordinate packing remain unverified.
 - Calibration stores averaged raw accelerometer/gyroscope reference offsets; it does not alter the upstream daemon's sensor stream.
 - Gyro controls currently provide a unitless preview only. Gamepad page monitors physical button states but does not create a virtual device.
-- OS-level air-mouse pointer output, virtual uinput gamepad, live mapping application and SteamVR/OpenXR integration are not implemented.
+- Gyro pointer output is an early hardware-dependent implementation; raw sensor scale and axis orientation still need physical tuning. Virtual gamepad, live mapping application and SteamVR/OpenXR integration are not implemented.
 - Telemetry history is memory-only and resets when the BLE session reconnects or the dashboard process restarts.
 - No physical-controller end-to-end test has been completed for this repository. Sensor scales, timestamp semantics and touchpad coordinate packing remain unverified.
 - The connection status is only a hint derived from the daemon's status page; it is not a direct BLE connection-state API.
