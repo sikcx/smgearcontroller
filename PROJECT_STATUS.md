@@ -11,7 +11,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - Responsive dark-violet GUI with overview, Bluetooth, sensor-status, input-reference, calibration, air-mouse, gamepad, profiles, daemon-config and logs pages.
 - Daemon user-service controls: start, stop, restart, enable and disable.
 - Upstream pairing command.
-- BlueZ scan via `bluetoothctl`.
+- Passive BLE discovery via Bleak, including RSSI, advertised service UUIDs and likely-controller matching; `bluetoothctl` fallback remains available.
 - Daemon status-page reachability check and status excerpt.
 - TOML config read/write.
 - Dashboard preference/profile persistence.
@@ -25,7 +25,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 
 ### Not implemented or not verified
 
-- Direct BLE transport and automatic reconnect.
+- Direct BLE connection/notification transport and automatic reconnect.
 - A native ET-YO324 BLE transport and automatic reconnect.
 - Structured live touchpad, button, battery and IMU telemetry in the dashboard.
 - Gyro orientation/air-mouse output.
@@ -35,6 +35,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 - SteamVR/OpenVR/OpenXR integration.
 - Physical-controller end-to-end test on CachyOS.
 - Passing CI run has not yet been observed.
+- BLE discovery has not been tested with the user's physical controller or all CachyOS Bluetooth adapter backends.
 
 The sensor, calibration, air-mouse and gamepad pages are honest placeholders or links to upstream status information, not completed features. See `docs/ET-YO324-PROTOCOL-NOTES.md` for public protocol research and the proposed implementation sequence.
 
@@ -43,7 +44,7 @@ The sensor, calibration, air-mouse and gamepad pages are honest placeholders or 
 1. Confirm the smoke-test workflow passes.
 2. Capture real notifications from the target ET-YO324 firmware and compare them with the provisional decoder.
 3. Confirm field offsets, timestamp semantics, coordinate packing and sensor scales against captured packets.
-4. Add a BLE transport layer with acknowledgement-aware streaming and reconnect handling.
+4. Add a GATT connection and notification layer with acknowledgement-aware streaming and reconnect handling.
 5. Expose verified structured telemetry to the dashboard.
 6. Implement gyro orientation and optional uinput output behind explicit enable/disable controls.
 7. Validate all features against a physical ET-YO324 on CachyOS.
