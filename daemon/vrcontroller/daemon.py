@@ -19,6 +19,7 @@ CONNECT_TIMEOUT = 20.0
 SCAN_TIMEOUT = 30.0  # per scan; the loop keeps scanning until home wakes the controller
 RETRY_DELAY = 2.0
 KEEPALIVE_INTERVAL = 1.0
+START_ACK_TIMEOUT = 3.0
 FIRST_PACKET_TIMEOUT = 8.0
 PACKET_STALE_TIMEOUT = 5.0
 BATTERY_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
@@ -73,6 +74,7 @@ class Daemon:
         self.recent_events: deque[tuple[float, str, int]] = deque(maxlen=40)
         self._debug_packet_samples = 0
         self._last_debug_packet_at: Optional[float] = None
+        self._vr_mode_ack = asyncio.Event()
 
     def emit(self, events):
         now = time.time()
@@ -108,6 +110,12 @@ class Daemon:
         }
 
     def on_data(self, _, data: bytearray) -> None:
+        # The controller acknowledges VR mode on the data characteristic with
+        # the same two-byte command. It is a handshake response, not telemetry.
+        if bytes(data) == protocol.CMD_VR_MODE:
+            log.debug("received VR-mode acknowledgement %s", data.hex())
+            self._vr_mode_ack.set()
+            return
         if len(data) != protocol.PACKET_LEN:
             log.debug("ignoring %d-byte notification %s", len(data), data.hex())
             return
@@ -162,8 +170,20 @@ class Daemon:
             except BleakError as ex:
                 log.debug("battery read failed: %s", ex)
             await client.start_notify(protocol.DATA_UUID, self.on_data)
-            for cmd in protocol.START_SEQUENCE:
-                await client.write_gatt_char(protocol.CMD_UUID, cmd, response=True)
+            # Some controller firmware needs the VR-mode acknowledgement before
+            # sensor mode is enabled. Sending both commands back-to-back can leave
+            # the high-rate stream running briefly and then stopping.
+            self._vr_mode_ack.clear()
+            await client.write_gatt_char(protocol.CMD_UUID, protocol.CMD_VR_MODE,
+                                         response=True)
+            try:
+                await asyncio.wait_for(self._vr_mode_ack.wait(), START_ACK_TIMEOUT)
+            except asyncio.TimeoutError as ex:
+                raise BleakError(
+                    f"controller did not acknowledge VR mode within {START_ACK_TIMEOUT:.0f}s"
+                ) from ex
+            await client.write_gatt_char(protocol.CMD_UUID, protocol.CMD_SENSOR,
+                                         response=True)
             stream_started_at = time.monotonic()
             while not disconnected.is_set():
                 try:
