@@ -90,3 +90,8 @@ Added read-only stream freshness metrics to the sensor analysis endpoint and Sen
 ## Gyro drift and noise monitor
 
 The Sensor Status page now reports a rolling raw gyro bias estimate (per-axis mean and vector magnitude) and per-axis noise sigma from the same recent daemon history used by the stream watchdog. The quality label is a conservative sample/noise indicator, not a calibrated motion-quality score. These values are diagnostic only: no raw-unit conversion, bias subtraction, or automatic controller movement correction is performed. Hardware validation and threshold tuning remain pending.
+
+
+## Native session capture and export (2026-12-22)
+
+The GTK session monitor now retains up to 600 recent status samples and can copy a JSON summary or flat CSV to the clipboard. The JSON report includes observed update counts, older-sample drop count and button-edge totals. Exports intentionally omit Bluetooth addresses; sensor values remain raw counts and status updates may be coalesced. This is a bounded in-memory capture, not a lossless BLE recording. Unit tests cover report structure, CSV fields, missing values and non-finite sensor values.
