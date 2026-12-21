@@ -5,20 +5,66 @@ sudo pacman -S --needed python python-pip python-evdev python-gobject gtk4 bluez
 
 install_dir="$HOME/.local/share/gearvr-control-center"
 
-# Stop the previous app-managed daemon before replacing its Python code.
-if [[ -x "$install_dir/.venv/bin/python" && -d "$install_dir/app" ]]; then
-  PYTHONPATH="$install_dir" "$install_dir/.venv/bin/python" -m app.daemon_control stop \
-    || echo "Previous app-managed daemon was not stopped automatically; checking legacy service."
-fi
-
-# Retire the legacy systemd daemon so it cannot keep an old copy running
-# or race the newly installed app-managed daemon.
+# Stop every vrcontroller daemon owned by this user before replacing files.
+# The old process may be unmanaged, so DaemonControl.stop() alone is not enough.
 if systemctl --user cat vrcontroller.service >/dev/null 2>&1; then
   systemctl --user disable --now vrcontroller.service || {
-    echo "Could not stop legacy vrcontroller.service; aborting to avoid two BLE daemons."
+    echo "Could not stop vrcontroller.service; aborting update."
     exit 1
   }
 fi
+
+python3 - <<'PY'
+import os
+import signal
+import time
+
+uid = os.getuid()
+targets = []
+for name in os.listdir("/proc"):
+    if not name.isdigit():
+        continue
+    pid = int(name)
+    if pid == os.getpid():
+        continue
+    try:
+        if os.stat(f"/proc/{pid}").st_uid != uid:
+            continue
+        raw = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\\0")
+        args = [part.decode(errors="replace") for part in raw if part]
+        # Match the actual controller module command, not arbitrary Python apps.
+        if any(args[i:i+2] == ["-m", "vrcontroller"] for i in range(len(args)-1)):
+            targets.append(pid)
+    except (OSError, ProcessLookupError):
+        continue
+
+for pid in targets:
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+deadline = time.monotonic() + 10
+while targets and time.monotonic() < deadline:
+    targets = [pid for pid in targets if os.path.exists(f"/proc/{pid}")]
+    time.sleep(0.1)
+
+if targets:
+    for pid in targets:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    time.sleep(0.3)
+    still_running = [pid for pid in targets if os.path.exists(f"/proc/{pid}")]
+    if still_running:
+        raise SystemExit(f"Could not stop old controller daemon(s): {still_running}. Update aborted.")
+
+print("Old controller daemon stopped.")
+PY
+
+# Clear stale ownership metadata only after confirming the old processes exited.
+rm -f "$HOME/.cache/vrcontroller/managed.json"
 
 mkdir -p "$install_dir"
 cp -a app web daemon assets requirements.txt launch.sh desktop.sh gearvr-control-center.desktop "$install_dir/"
@@ -35,9 +81,15 @@ python3 -m venv "$HOME/.local/share/gearvr-control-center/.venv"
 "$install_dir/.venv/bin/pip" install -r "$install_dir/requirements.txt"
 sudo systemctl enable --now bluetooth
 
-# Start the daemon from the freshly installed source and virtualenv.
-if ! PYTHONPATH="$install_dir" "$install_dir/.venv/bin/python" -m app.daemon_control start; then
-  echo "WARNING: the new daemon did not become ready. Check ~/.cache/vrcontroller/desktop-daemon.log"
+# Start the daemon from the freshly installed source and verify it is new/managed.
+start_result="$(PYTHONPATH="$install_dir" "$install_dir/.venv/bin/python" -m app.daemon_control start)" || {
+  echo "ERROR: new controller daemon failed to start: $start_result"
+  exit 1
+}
+echo "$start_result"
+if ! grep -q '"message": "Daemon started\."' <<<"$start_result"; then
+  echo "ERROR: expected a fresh daemon start, but the old daemon may still be active."
+  exit 1
 fi
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/gearvr-control-center" <<EOF
