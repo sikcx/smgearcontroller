@@ -31,18 +31,35 @@ class ControlWindow(Gtk.ApplicationWindow):
                                 border-radius: 8px; }
                 .settings-row entry { min-width: 150px; }
                 .settings-row spinbutton { min-width: 110px; }
-                .app-header { padding: 4px 2px 12px 2px; }
-                .app-title { font-size: 20px; font-weight: 700; }
-                .status-panel { padding: 8px 12px; border-radius: 8px;
-                                background-color: rgba(128,128,128,0.10); }
-                .page-shell { background-color: rgba(128,128,128,0.035); border-radius: 12px; }
-                button { min-height: 38px; padding: 6px 12px; }
-                .dashboard-card { padding: 18px 18px 24px 18px; min-height: 144px;
-                                  border-radius: 10px;
-                                  background-color: rgba(128,128,128,0.10); }
-                .dashboard-label { font-size: 13px; color: alpha(currentColor, 0.72); }
-                .dashboard-value { font-size: 22px; font-weight: 700;
-                                   padding-bottom: 6px; }
+                .app-header { padding: 8px 4px 14px 4px; }
+                .app-title { font-size: 22px; font-weight: 800; }
+                .status-panel { padding: 10px 14px; border-radius: 10px;
+                                background-color: alpha(currentColor, 0.07); }
+                .page-shell { background-color: alpha(currentColor, 0.025);
+                              border: 1px solid alpha(currentColor, 0.08);
+                              border-radius: 14px; }
+                button { min-height: 40px; padding: 7px 14px; border-radius: 9px; }
+                button.suggested-action { font-weight: 700; }
+                .dashboard-card { padding: 20px 20px 26px 20px; min-height: 150px;
+                                  border: 1px solid alpha(currentColor, 0.09);
+                                  border-radius: 12px;
+                                  background-color: alpha(currentColor, 0.065); }
+                .dashboard-label { font-size: 12px; font-weight: 700;
+                                   letter-spacing: 0.6px;
+                                   color: alpha(currentColor, 0.68); }
+                .dashboard-value { font-size: 23px; font-weight: 750;
+                                   padding-bottom: 8px; }
+                .dashboard-actions button { min-width: 132px; }
+                .navigation-sidebar { padding: 8px 4px; }
+                .navigation-sidebar row { border-radius: 9px; margin: 2px 4px;
+                                          padding: 3px 5px; }
+                .navigation-sidebar row:selected { background-color: alpha(@accent_color, 0.18);
+                                                    color: @accent_color; }
+                .navigation-sidebar row:hover:not(:selected) {
+                    background-color: alpha(currentColor, 0.06);
+                }
+                .navigation-sidebar row label { font-weight: 550; }
+                .settings-row { border: 1px solid alpha(currentColor, 0.06); }
             """)
             Gtk.StyleContext.add_provider_for_display(self.get_display(), app.style_provider,
                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
