@@ -632,7 +632,8 @@ class ControlWindow(Gtk.ApplicationWindow):
             label="Calibration records sensor offsets; it does not prove the axis directions "
                   "or physical sensor units are correct.",
             xalign=0, wrap=True))
-\n    def make_input_page(self):
+
+    def make_input_page(self):
         page, box = self.page()
         self.tabs.add_page(page, "Input controls", "Touchpad", "pointer mouse speed acceleration smoothing invert")
         self.input_widgets = {}
