@@ -618,6 +618,26 @@ class ControlWindow(Gtk.ApplicationWindow):
                 ("response_curve", "Response curve", .5, 2.5, .05),
                 ("max_speed", "Maximum speed (px/s)", 100, 6000, 50)):
             self.air_widgets[key] = self.row(box, label, self.spin(low, high, step, config[key]))
+
+        preset_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        preset_box.set_homogeneous(True)
+        for label, values in (
+                ("Precision", {"sensitivity": 0.8, "x_sensitivity": 1.0,
+                               "y_sensitivity": 1.0, "response_curve": 1.25,
+                               "max_speed": 1400, "deadzone": 14, "smoothing": 0.25}),
+                ("Balanced", {"sensitivity": 1.4, "x_sensitivity": 1.0,
+                              "y_sensitivity": 1.0, "response_curve": 0.9,
+                              "max_speed": 2600, "deadzone": 8, "smoothing": 0.12}),
+                ("Long reach", {"sensitivity": 2.2, "x_sensitivity": 1.0,
+                                "y_sensitivity": 1.0, "response_curve": 0.65,
+                                "max_speed": 4200, "deadzone": 5, "smoothing": 0.05})):
+            preset = Gtk.Button(label=label)
+            preset.connect("clicked", self.apply_air_preset, values, label)
+            preset_box.append(preset)
+        box.append(Gtk.Label(label="Quick tuning presets · choose one, then fine-tune below.",
+                             xalign=0, wrap=True))
+        box.append(preset_box)
+
         axes_page, axes_box = self.page()
         self.tabs.add_page(axes_page, "Air mouse", "Axes & calibration", "gyro invert horizontal vertical bias")
         for key, label in (("horizontal_axis", "Horizontal raw axis"), ("vertical_axis", "Vertical raw axis")):
@@ -676,6 +696,18 @@ class ControlWindow(Gtk.ApplicationWindow):
             self.profile_picker.set_model(Gtk.StringList.new(["Profiles unavailable"]))
             self.profile_picker.values = ()
             self.action_label.set_text(f"Profile error: {exc}")
+
+    def apply_air_preset(self, _button, values, name):
+        try:
+            for key, value in values.items():
+                widget = self.air_widgets.get(key)
+                if isinstance(widget, Gtk.SpinButton):
+                    widget.set_value(value)
+            save_air(self.current_air_values())
+            self.action_label.set_text(
+                f"{name} preset applied and saved. Adjust sensitivity if the pointer still falls short.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Preset failed: {exc}")
 
     def current_air_values(self):
         values = {}
