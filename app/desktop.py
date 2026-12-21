@@ -128,7 +128,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         brand = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         brand.set_hexpand(True)
         header.append(brand)
-        title = Gtk.Label(label="Gear VR Control Center", xalign=0)
+        title = Gtk.Label(label="GVR Control Deck", xalign=0)
         title.add_css_class("app-title")
         brand.append(title)
         subtitle = Gtk.Label(label="CONTROLLER CONTROL  ·  CONFIGURATION", xalign=0)
@@ -295,6 +295,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.session_summary = {}
         for key, label in (
                 ("packets", "Status updates observed"),
+                ("retained", "Samples retained"),
                 ("interval", "Average update interval"),
                 ("jitter", "Update timing variation"),
                 ("buttons", "Button presses this session"),
@@ -352,6 +353,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         intervals = [(b - a) * 1000 for a, b in
                      zip(self.session_history, list(self.session_history)[1:]) if b > a]
         self.session_summary["packets"].set_text(str(self.session_packets))
+        self.session_summary["retained"].set_text(str(len(self.session_samples)))
         if intervals:
             average = sum(intervals) / len(intervals)
             variance = sum((value - average) ** 2 for value in intervals) / len(intervals)
@@ -387,7 +389,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.session_packets = 0
         self.session_button_counts.clear()
         self.session_previous_buttons.clear()
-        for key, label in (("packets", "0"), ("interval", "—"), ("jitter", "—"),
+        for key, label in (("packets", "0"), ("retained", "0"), ("interval", "—"), ("jitter", "—"),
                            ("buttons", "0"), ("battery", "Not reported by daemon")):
             self.session_summary[key].set_text(label)
         self.session_button_readout.set_text("Button activity: No presses observed")
