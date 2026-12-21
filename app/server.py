@@ -26,6 +26,7 @@ lock = threading.Lock()
 scan_cache = {'items': [], 'updated': 0, 'scanning': False}
 daemon_lock = threading.Lock()
 daemon_process = None
+daemon_external = False
 DAEMON_LOG = CFG/'vrcontroller.log'
 
 # Read the upstream daemon's existing SSE stream. Never open a second BLE connection.
@@ -360,8 +361,21 @@ def daemon_target():
    return [str(python), '-m', 'vrcontroller', '-v'], str(directory)
  return None, None
 
+def daemon_status_available():
+ """Return whether a daemon is already serving its local status endpoint."""
+ try:
+  with urllib.request.urlopen('http://127.0.0.1:8765/',timeout=1) as response:
+   return response.status == 200
+ except (OSError,urllib.error.URLError):
+  return False
+
+
 def start_daemon():
- global daemon_process
+ global daemon_process, daemon_external
+ # Reuse an already-running daemon instead of creating another BLE connection.
+ if daemon_status_available():
+  daemon_external = True
+  return {'ok':True,'stdout':'Reusing the existing vrcontroller daemon on port 8765.','stderr':''}
  if user_service_exists():
   return run(['systemctl','--user','start','vrcontroller.service'],timeout=15)
  with daemon_lock:
@@ -386,8 +400,11 @@ def start_daemon():
    return {'ok':False,'stdout':'','stderr':str(exc)}
 
 def stop_daemon():
- """Stop the exact daemon instance started/managed by this dashboard."""
- global daemon_process
+ """Stop only the daemon instance started/managed by this dashboard."""
+ global daemon_process, daemon_external
+ if daemon_external:
+  daemon_external = False
+  return {'ok':True,'stdout':'Left the pre-existing vrcontroller daemon running.','stderr':''}
  if user_service_exists():
   result=run(['systemctl','--user','stop','vrcontroller.service'],timeout=15)
   if not result['ok']:
@@ -831,11 +848,15 @@ def _watch_daemon_lifecycle(server):
  """Keep the dashboard and controller daemon as one supervised service."""
  while True:
   time.sleep(1)
-  if user_service_exists():
+  if daemon_external:
+   alive=daemon_status_available()
+  elif user_service_exists():
    alive=run(['systemctl','--user','is-active','--quiet','vrcontroller.service'])['ok']
   else:
    with daemon_lock:
     alive=daemon_process is not None and daemon_process.poll() is None
+   if not alive:
+    alive=daemon_status_available()
   if not alive:
    print('vrcontroller stopped; shutting down the control centre.',flush=True)
    server.shutdown()
