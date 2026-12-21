@@ -22,7 +22,7 @@ from .desktop_navigation import Navigation
 
 class ControlWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Goon VR Controller Dashboard")
+        super().__init__(application=app, title="GVR Control Deck")
         self.set_default_size(1040, 720)
         self.set_size_request(820, 560)
         if app.style_provider is None:
@@ -181,6 +181,8 @@ class ControlWindow(Gtk.ApplicationWindow):
             "Matrix AMOLED": ("#00ff66", "#00cc55"),
             "The Classic": ("#8b7bd8", "#62d8cf"),
         }
+        if theme == "The Classic":
+            return ""
         accent, success = palettes.get(theme, palettes["Purple"])
         css = f"@define-color accent_color {accent};\\n@define-color success_color {success};\\n"
         if theme == "Matrix AMOLED":
@@ -251,7 +253,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         hero_copy = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
         hero_copy.set_hexpand(True)
         hero.append(hero_copy)
-        eyebrow = Gtk.Label(label="GOON VR  /  CONTROLLER DASHBOARD", xalign=0)
+        eyebrow = Gtk.Label(label="GVR CONTROL DECK  /  GEAR VR", xalign=0)
         eyebrow.add_css_class("section-eyebrow")
         hero_copy.append(eyebrow)
         intro = Gtk.Label(label="Your controller.\nYour control.", xalign=0)
