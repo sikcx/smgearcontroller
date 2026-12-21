@@ -1,5 +1,6 @@
 """GTK4 control center. The window never owns the controller daemon."""
 import json
+import math
 import os
 import signal
 import subprocess
@@ -108,6 +109,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.session_packets = 0
         self.session_button_counts = {}
         self.session_previous_buttons = set()
+        self.touchpad_trail = deque(maxlen=24)
         self.client = DesktopClient(self.queue_frame, self.queue_error)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -700,6 +702,12 @@ class ControlWindow(Gtk.ApplicationWindow):
             self.action_label.set_text(f"Air-mouse config error: {exc}")
             config = dict(AIR_DEFAULTS)
         self.air_widgets = {}
+        self.air_live_status = Gtk.Label(label="Waiting for gyro telemetry", xalign=0, wrap=True)
+        box.append(self.air_live_status)
+        self.air_live_bars = {}
+        for axis in "xyz":
+            bar = Gtk.ProgressBar(show_text=True)
+            self.air_live_bars[axis] = self.row(box, f"Live gyro {axis.upper()}", bar)
         self.air_widgets["enabled"] = self.row(box, "Enable gyro mouse", Gtk.CheckButton())
         self.air_widgets["enabled"].set_active(config["enabled"])
         for key, label, low, high, step in (
@@ -877,13 +885,34 @@ class ControlWindow(Gtk.ApplicationWindow):
 
     def make_input_page(self):
         page, box = self.page()
-        self.tabs.add_page(page, "Input controls", "Touchpad", "pointer mouse speed acceleration smoothing invert")
+        self.tabs.add_page(page, "Input controls", "Touchpad", "pointer mouse speed acceleration smoothing invert live visualizer")
         self.input_widgets = {}
+        box.append(Gtk.Label(label="LIVE TOUCHPAD", xalign=0, css_classes=["title-2"]))
+        self.touchpad_preview = Gtk.DrawingArea()
+        self.touchpad_preview.set_content_width(480)
+        self.touchpad_preview.set_content_height(250)
+        self.touchpad_preview.set_hexpand(True)
+        self.touchpad_preview.set_draw_func(self.draw_touchpad_preview)
+        box.append(self.touchpad_preview)
+        self.touchpad_readout = Gtk.Label(label="Touch inactive · X — · Y —", xalign=0)
+        box.append(self.touchpad_readout)
         try:
             config = input_config.read_settings(DAEMON_CONFIG)
         except (OSError, ValueError) as exc:
             self.action_label.set_text(f"Config error: {exc}")
             return
+        tuning = Gtk.Box(spacing=8)
+        for label, speed, acceleration, smoothing in (
+                ("Precision", 0.75, 1.0, 0.65),
+                ("Balanced", 1.0, 1.35, 0.5),
+                ("Fast", 1.8, 1.8, 0.3),
+                ("Raw", 1.0, 1.0, 0.0)):
+            preset = Gtk.Button(label=label)
+            preset.connect("clicked", self.apply_touchpad_preset,
+                           {"speed": speed, "acceleration": acceleration, "smoothing": smoothing}, label)
+            tuning.append(preset)
+        box.append(Gtk.Label(label="Quick feel presets", xalign=0))
+        box.append(tuning)
         for key, label, low, high, step in (
                 ("speed", "Touchpad speed", .05, 10, .05),
                 ("acceleration", "Touchpad acceleration", 1, 3, .05),
@@ -916,6 +945,73 @@ class ControlWindow(Gtk.ApplicationWindow):
             save.connect("clicked", self.save_input)
             target.append(save)
             target.append(Gtk.Label(label="Restart the daemon to apply input changes.", xalign=0, wrap=True))
+
+    def draw_touchpad_preview(self, _area, cr, width, height, _data=None):
+        cr.set_source_rgba(0.035, 0.045, 0.06, 1.0)
+        cr.rectangle(0, 0, width, height)
+        cr.fill()
+        cr.set_line_width(1)
+        cr.set_source_rgba(0.55, 0.58, 0.65, 0.22)
+        for fraction in (0.25, 0.5, 0.75):
+            cr.move_to(width * fraction, 0)
+            cr.line_to(width * fraction, height)
+            cr.move_to(0, height * fraction)
+            cr.line_to(width, height * fraction)
+        cr.stroke()
+        cr.set_source_rgba(0.65, 0.68, 0.76, 0.55)
+        cr.rectangle(1, 1, max(0, width - 2), max(0, height - 2))
+        cr.stroke()
+        points = list(self.touchpad_trail)
+        if len(points) > 1:
+            cr.set_line_width(2.5)
+            cr.set_source_rgba(0.55, 0.32, 0.95, 0.8)
+            for index, (x, y) in enumerate(points):
+                px, py = x / 1023 * width, y / 1023 * height
+                if index == 0:
+                    cr.move_to(px, py)
+                else:
+                    cr.line_to(px, py)
+            cr.stroke()
+        if points:
+            x, y = points[-1]
+            px, py = x / 1023 * width, y / 1023 * height
+            cr.set_source_rgba(0.72, 0.45, 1.0, 0.24)
+            cr.arc(px, py, 13, 0, math.tau)
+            cr.fill()
+            cr.set_source_rgba(0.88, 0.76, 1.0, 1.0)
+            cr.arc(px, py, 5, 0, math.tau)
+            cr.fill()
+
+    def update_air_mouse_monitor(self, frame):
+        imu = (frame.get("imu") or [{}])[-1]
+        gyro = imu.get("gyro")
+        if not isinstance(gyro, (list, tuple)) or len(gyro) < 3:
+            self.air_live_status.set_text("Waiting for gyro telemetry")
+            return
+        try:
+            values = [float(value) for value in gyro[:3]]
+        except (TypeError, ValueError):
+            self.air_live_status.set_text("Gyro telemetry is invalid")
+            return
+        for axis, value in zip("xyz", values):
+            bar = self.air_live_bars[axis]
+            bar.set_fraction(max(0.0, min(1.0, (value + 2500.0) / 5000.0)))
+            bar.set_text(f"{value:+.1f}")
+        magnitude = math.sqrt(sum(value * value for value in values))
+        enabled = self.current_air_values().get("enabled", False)
+        self.air_live_status.set_text(
+            f"Gyro {'active' if magnitude > 1.0 else 'steady'} · magnitude {magnitude:.1f} · "
+            f"Air Mouse {'enabled' if enabled else 'disabled'}")
+
+    def apply_touchpad_preset(self, _button, values, name):
+        try:
+            input_config.update_settings(DAEMON_CONFIG, {"pointer": values})
+            for key, value in values.items():
+                self.input_widgets[("pointer", key)].set_value(value)
+            self.action_label.set_text(
+                f"{name} touchpad preset saved. Restart the daemon to apply it.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Touchpad preset failed: {exc}")
 
     def save_air(self, _button):
         try:
@@ -995,6 +1091,22 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.last_frame = frame
         self.update_dashboard(frame)
         self.update_session_monitor(frame)
+        self.update_air_mouse_monitor(frame)
+        touch = frame.get("touch")
+        if isinstance(touch, (list, tuple)) and len(touch) >= 2:
+            try:
+                point = (max(0.0, min(1023.0, float(touch[0]))),
+                         max(0.0, min(1023.0, float(touch[1]))))
+                self.touchpad_trail.append(point)
+                self.touchpad_readout.set_text(
+                    f"Finger detected · X {point[0]:.0f} / 1023 · Y {point[1]:.0f} / 1023")
+            except (TypeError, ValueError):
+                self.touchpad_readout.set_text("Touch data unavailable")
+        else:
+            self.touchpad_trail.clear()
+            self.touchpad_readout.set_text("Touch inactive · move a finger on the controller pad")
+        self.touchpad_preview.queue_draw()
+        self.update_air_mouse_monitor(frame)
         if self.live_test and self.live_test.ended is None:
             self.live_test.update(frame)
             if not self.live_test.interrupted and all(self.live_test.results()["checks"].values()):
