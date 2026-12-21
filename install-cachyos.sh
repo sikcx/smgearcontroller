@@ -25,14 +25,33 @@ install -Dm644 assets/gearvr-control-center.svg "$HOME/.local/share/icons/hicolo
 
 # Install the app-menu entry and a real shortcut on the user's desktop.
 desktop_file="$HOME/.local/share/applications/gearvr-control-center.desktop"
-sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/gearvr-desktop\"|" gearvr-control-center.desktop > "$desktop_file"
+sed -e "s|^Exec=.*|Exec=\\\"$HOME/.local/bin/gearvr-desktop\\\"|" \
+    -e "s|^Icon=.*|Icon=$HOME/.local/share/icons/hicolor/scalable/apps/gearvr-control-center.svg|" \
+    gearvr-control-center.desktop > "$desktop_file"
 chmod 644 "$desktop_file"
+
+# Remove stale browser-launcher entries for this app, keeping the native GTK entry.
+remove_legacy_entry() {
+  local candidate="$1"
+  [[ -f "$candidate" && "$candidate" != "$desktop_file" ]] || return 0
+  if grep -qx 'Name=Gear VR Control Center' "$candidate" &&
+     ! grep -q '^Exec=.*gearvr-desktop' "$candidate"; then
+    rm -f -- "$candidate"
+  fi
+}
+shopt -s nullglob
+for candidate in "$HOME/.local/share/applications/"*.desktop; do
+  remove_legacy_entry "$candidate"
+done
 
 desktop_dir="$HOME/Desktop"
 if command -v xdg-user-dir >/dev/null 2>&1; then
   desktop_dir="$(xdg-user-dir DESKTOP)"
 fi
 if [[ -n "$desktop_dir" && -d "$desktop_dir" ]]; then
+  for candidate in "$desktop_dir/"*.desktop; do
+    remove_legacy_entry "$candidate"
+  done
   install -Dm755 "$desktop_file" "$desktop_dir/gearvr-control-center.desktop"
   if command -v gio >/dev/null 2>&1; then
     gio set "$desktop_dir/gearvr-control-center.desktop" metadata::trusted true 2>/dev/null || true
@@ -40,6 +59,10 @@ if [[ -n "$desktop_dir" && -d "$desktop_dir" ]]; then
   echo "Desktop shortcut installed: $desktop_dir/gearvr-control-center.desktop"
 else
   echo "Desktop folder not found; app-menu entry was installed."
+fi
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
 echo 'Installed. Run: gearvr-control-center'
