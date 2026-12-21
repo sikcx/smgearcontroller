@@ -11,8 +11,8 @@ and BlueZ. The daemon needs access to `/dev/uinput` and the system Bluetooth
 service. Build all binaries together so the control tools can find the daemon.
 
 ```bash
-cargo build --release --locked --manifest-path experiments/gearvr-rust/Cargo.toml
-experiments/gearvr-rust/target/release/gearvr-desktop
+cargo build --release --locked
+target/release/gearvr-desktop
 ```
 
 Use **Start** in the desktop window. Closing the window leaves the daemon
@@ -24,7 +24,7 @@ or leave it blank for discovery of a named Gear VR device.
 The optional web interface runs separately
 
 ```bash
-experiments/gearvr-rust/target/release/gearvr-web
+target/release/gearvr-web
 ```
 
 Open `http://127.0.0.1:8766`. The web settings editor accepts the same JSON as
@@ -68,9 +68,9 @@ desktop entry is installed by the build.
 ## Tests and benchmark
 
 ```bash
-cargo test --locked --manifest-path experiments/gearvr-rust/Cargo.toml
-cargo clippy --locked --all-targets --manifest-path experiments/gearvr-rust/Cargo.toml -- -D warnings
-python3 experiments/gearvr-rust/benchmark.py --iterations 50 --repeats 5
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+python3 benchmark.py --iterations 50 --repeats 5
 ```
 
 The benchmark compares the existing Python gyro processor and Rust on identical
@@ -86,5 +86,5 @@ keepalive sequence. Physical Bluetooth, uinput permissions, gyro orientation,
 calibration and desktop behavior still need validation on the target machine.
 The Rust app does not yet include the legacy tray integration, full browser
 API compatibility, automatic pairing workflow or every legacy dashboard tool.
-The implementation should not replace the working installation until those
-gaps and hardware tests have been addressed.
+The Python implementation is preserved on the `python` branch. Validate hardware
+before relying on the Rust daemon for regular use.

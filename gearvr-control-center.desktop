@@ -4,6 +4,6 @@ Name=Gear VR Control Center
 Comment=Configure and monitor the Gear VR controller
 Exec=gearvr-desktop
 Icon=gearvr-control-center
-StartupWMClass=org.gearvr.ControlCenter
+StartupWMClass=org.gearvr.RustControlCenter
 Terminal=false
 Categories=Settings;HardwareSettings;
