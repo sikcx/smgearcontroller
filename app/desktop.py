@@ -101,6 +101,8 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.last_frame = None
         self.live_test = None
         self.session_history = deque(maxlen=128)
+        self.session_samples = deque(maxlen=600)
+        self.session_started_at = time.time()
         self.session_packets = 0
         self.session_button_counts = {}
         self.session_previous_buttons = set()
@@ -312,11 +314,34 @@ class ControlWindow(Gtk.ApplicationWindow):
             xalign=0, wrap=True)
         self.session_note.add_css_class("dim-label")
         box.append(self.session_note)
+        export_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.session_copy_json = Gtk.Button(label="Copy session JSON")
+        self.session_copy_json.connect("clicked", lambda _button: self.copy_session_report("json"))
+        export_row.append(self.session_copy_json)
+        self.session_copy_csv = Gtk.Button(label="Copy session CSV")
+        self.session_copy_csv.connect("clicked", lambda _button: self.copy_session_report("csv"))
+        export_row.append(self.session_copy_csv)
+        box.append(export_row)
+        self.session_export_note = Gtk.Label(
+            label="Keeps the latest 600 status samples in memory. Copy a report before closing the app.",
+            xalign=0, wrap=True)
+        self.session_export_note.add_css_class("dim-label")
+        box.append(self.session_export_note)
 
     def update_session_monitor(self, frame):
         now = time.monotonic()
         self.session_history.append(now)
         self.session_packets += 1
+        imu = (frame.get("imu") or [{}])[-1]
+        self.session_samples.append({
+            "timestamp": time.time(),
+            "state": str(frame.get("state", "unknown")),
+            "rate": frame.get("rate"),
+            "buttons": sorted(str(value) for value in (frame.get("buttons") or [])),
+            "touch": frame.get("touch"),
+            "gyro": imu.get("gyro"),
+            "accel": imu.get("accel"),
+        })
         buttons = set(frame.get("buttons") or [])
         for name in buttons - self.session_previous_buttons:
             self.session_button_counts[name] = self.session_button_counts.get(name, 0) + 1
@@ -351,6 +376,27 @@ class ControlWindow(Gtk.ApplicationWindow):
                 else:
                     bar.set_fraction(0.0)
                     bar.set_text("—")
+
+    def copy_session_report(self, output_format):
+        if not self.session_samples:
+            self.action_label.set_text("No session samples have been captured yet.")
+            return
+        from .session_report import render_session_csv, render_session_json
+        samples = list(self.session_samples)
+        if output_format == "csv":
+            report = render_session_csv(samples)
+        else:
+            report = render_session_json(
+                samples, started_at=self.session_started_at,
+                observed_updates=self.session_packets,
+                button_counts=self.session_button_counts)
+        value = GObject.Value(str, report)
+        provider = Gdk.ContentProvider.new_for_value(value)
+        clipboard = self.get_display().get_clipboard()
+        copied = clipboard.set_content(provider)
+        self.action_label.set_text(
+            f"Copied {len(samples)} session samples as {output_format.upper()}."
+            if copied else "Could not copy the session report.")
 
     def make_dashboard_page(self):
         page, box = self.page()
