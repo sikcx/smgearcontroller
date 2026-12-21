@@ -37,10 +37,12 @@ class ControlWindow(Gtk.ApplicationWindow):
                                 background-color: rgba(128,128,128,0.10); }
                 .page-shell { background-color: rgba(128,128,128,0.035); border-radius: 12px; }
                 button { min-height: 38px; padding: 6px 12px; }
-                .dashboard-card { padding: 18px; min-height: 112px; border-radius: 10px;
+                .dashboard-card { padding: 18px 18px 24px 18px; min-height: 144px;
+                                  border-radius: 10px;
                                   background-color: rgba(128,128,128,0.10); }
                 .dashboard-label { font-size: 13px; color: alpha(currentColor, 0.72); }
-                .dashboard-value { font-size: 24px; font-weight: 700; }
+                .dashboard-value { font-size: 22px; font-weight: 700;
+                                   padding-bottom: 6px; }
             """)
             Gtk.StyleContext.add_provider_for_display(self.get_display(), app.style_provider,
                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -78,12 +80,12 @@ class ControlWindow(Gtk.ApplicationWindow):
         status_panel = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         status_panel.add_css_class("status-panel")
         status_panel.set_valign(Gtk.Align.CENTER)
-        header.append(status_panel)
+        outer.append(status_panel)
         status_icon = Gtk.Image.new_from_icon_name("network-offline-symbolic")
         status_panel.append(status_icon)
-        self.notice = Gtk.Label(label="Checking daemon…", xalign=0)
-        self.notice.set_ellipsize(3)
-        self.notice.set_max_width_chars(30)
+        self.notice = Gtk.Label(label="Checking daemon…", xalign=0, wrap=True)
+        self.notice.set_hexpand(True)
+        self.notice.set_max_width_chars(0)
         status_panel.append(self.notice)
 
         controls = Gtk.Box(spacing=6)
