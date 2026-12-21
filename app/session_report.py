@@ -39,6 +39,50 @@ def _clean_sample(sample):
     }
 
 
+def summarize_samples(samples):
+    """Summarise sampled telemetry without treating UI update pauses as BLE packet loss."""
+    cleaned = [_clean_sample(sample) for sample in samples]
+    timestamps = [item["timestamp"] for item in cleaned
+                  if isinstance(item["timestamp"], (int, float))
+                  and math.isfinite(item["timestamp"])]
+    timestamps.sort()
+    intervals = [(b - a) * 1000 for a, b in zip(timestamps, timestamps[1:]) if b > a]
+    sensor_stats = {}
+    for field in ("gyro", "accel"):
+        axes = {}
+        for index, axis in enumerate("xyz"):
+            values = [item[field][index] for item in cleaned
+                      if item[field][index] is not None]
+            if values:
+                average = sum(values) / len(values)
+                variance = sum((value - average) ** 2 for value in values) / len(values)
+                axes[axis] = {
+                    "samples": len(values),
+                    "min": min(values),
+                    "max": max(values),
+                    "mean": average,
+                    "population_stddev": math.sqrt(variance),
+                }
+            else:
+                axes[axis] = {"samples": 0, "min": None, "max": None,
+                              "mean": None, "population_stddev": None}
+        sensor_stats[field] = axes
+    return {
+        "sampled_duration_seconds": round(timestamps[-1] - timestamps[0], 3)
+            if len(timestamps) >= 2 else 0,
+        "sample_interval_ms": {
+            "count": len(intervals),
+            "mean": round(sum(intervals) / len(intervals), 3) if intervals else None,
+            "max": round(max(intervals), 3) if intervals else None,
+        },
+        "sensors_raw_counts": sensor_stats,
+        "interpretation": (
+            "Intervals describe desktop status updates, not individual BLE packets. "
+            "Long pauses may reflect coalescing or scheduling and are not proof of packet loss."
+        ),
+    }
+
+
 def render_session_json(samples, started_at=None, observed_updates=None, button_counts=None):
     """Return a JSON report without Bluetooth addresses or other device identifiers."""
     cleaned = [_clean_sample(sample) for sample in samples]
@@ -50,6 +94,7 @@ def render_session_json(samples, started_at=None, observed_updates=None, button_
         "captured_samples": len(cleaned),
         "dropped_older_samples": max(0, (observed_updates or len(cleaned)) - len(cleaned)),
         "button_presses": dict(button_counts or {}),
+        "summary": summarize_samples(cleaned),
         "samples": cleaned,
         "notes": [
             "Only the latest 600 status samples are retained by the desktop monitor.",
