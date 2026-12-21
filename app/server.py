@@ -386,17 +386,43 @@ def start_daemon():
    return {'ok':False,'stdout':'','stderr':str(exc)}
 
 def stop_daemon():
+ """Stop the exact daemon instance started/managed by this dashboard."""
  global daemon_process
  if user_service_exists():
-  return run(['systemctl','--user','stop','vrcontroller.service'],timeout=15)
+  result=run(['systemctl','--user','stop','vrcontroller.service'],timeout=15)
+  if not result['ok']:
+   return result
+  # systemd may take a moment to finish its stop job.
+  deadline=time.monotonic()+5
+  while time.monotonic()<deadline:
+   active=run(['systemctl','--user','is-active','--quiet','vrcontroller.service'])
+   if not active['ok']:
+    return {'ok':True,'stdout':'Stopped vrcontroller.service.','stderr':''}
+   time.sleep(0.1)
+  return {'ok':False,'stdout':result.get('stdout',''),'stderr':'vrcontroller.service did not stop within 5 seconds.'}
  with daemon_lock:
-  if daemon_process is None or daemon_process.poll() is not None:
-   return {'ok':False,'stdout':'','stderr':'No dashboard-managed vrcontroller process is running.'}
-  daemon_process.terminate()
-  try: daemon_process.wait(timeout=5)
+  if daemon_process is None:
+   return {'ok':True,'stdout':'No dashboard-managed daemon process to stop.','stderr':''}
+  process=daemon_process
+  if process.poll() is not None:
+   daemon_process=None
+   return {'ok':True,'stdout':'Dashboard-managed daemon was already stopped.','stderr':''}
+  # start_new_session=True gives the daemon its own process group. Stop the
+  # whole group so worker children cannot leave port 8765 running.
+  try:
+   os.killpg(process.pid, __import__('signal').SIGTERM)
+  except ProcessLookupError:
+   pass
+  try:
+   process.wait(timeout=5)
   except subprocess.TimeoutExpired:
-   daemon_process.kill(); daemon_process.wait(timeout=3)
-  return {'ok':True,'stdout':'Stopped dashboard-managed vrcontroller.','stderr':''}
+   try: os.killpg(process.pid, __import__('signal').SIGKILL)
+   except ProcessLookupError: pass
+   try: process.wait(timeout=3)
+   except subprocess.TimeoutExpired:
+    return {'ok':False,'stdout':'','stderr':'vrcontroller process group refused to stop.'}
+  daemon_process=None
+  return {'ok':True,'stdout':'Stopped dashboard-managed vrcontroller process group.','stderr':''}
 
 DEFAULTS = {
  'active_profile':'Default', 'sensitivity':1.0, 'deadzone':0.08, 'invert_x':False,
