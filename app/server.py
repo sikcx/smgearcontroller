@@ -6,6 +6,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+try:
+ from .input_state import keyboard_should_remain_suspended
+ from .validation import finite_median
+except ImportError:  # direct `python app/server.py` launch mode
+ from input_state import keyboard_should_remain_suspended
+ from validation import finite_median
+
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / 'web'
 CFG = Path.home()/'.config'/'gearvr-control-center'
@@ -75,6 +82,9 @@ def _keyboard_output_update(snapshot):
  with keyboard_lock:
   try:
    from evdev import UInput, ecodes
+   buttons=(snapshot.get('packet') or {}).get('buttons') or []
+   if not isinstance(buttons,list): buttons=[]
+   pressed=set(button for button in buttons if button in KEYBOARD_BUTTONS)
    if not config.get('enabled',False):
     if keyboard_device is not None:
      for code in keyboard_active_keys | keyboard_toggled_keys:
@@ -82,11 +92,9 @@ def _keyboard_output_update(snapshot):
      keyboard_device.syn(); keyboard_device.close()
     keyboard_device=None; keyboard_active_keys=set(); keyboard_previous_buttons=set()
     keyboard_down_at={}; keyboard_last_tap={}; keyboard_long_fired=set()
-    keyboard_toggled_keys=set(); keyboard_last_repeat={}; keyboard_suspended=False
+    keyboard_toggled_keys=set(); keyboard_last_repeat={}
+    keyboard_suspended=keyboard_should_remain_suspended(keyboard_suspended,pressed)
     return
-   buttons=(snapshot.get('packet') or {}).get('buttons') or []
-   if not isinstance(buttons,list): buttons=[]
-   pressed=set(button for button in buttons if button in KEYBOARD_BUTTONS)
    if keyboard_suspended:
     if not pressed: keyboard_suspended=False
     else:
@@ -773,12 +781,7 @@ class Handler(BaseHTTPRequestHandler):
     for field in fields:
      axes=('x','y','z'); vals={}
      for axis in axes:
-      numbers=[float(item[field][axis]) for item in samples]
-      if any(not math.isfinite(value) for value in numbers):
-       raise ValueError('Sensor samples must be finite numbers')
-      ordered=sorted(numbers)
-      mid=len(ordered)//2
-      vals[axis]=ordered[mid] if len(ordered)%2 else (ordered[mid-1]+ordered[mid])/2
+      vals[axis]=finite_median(item[field][axis] for item in samples)
      if any(abs(v)>32768 for v in vals.values()): raise ValueError('Sensor sample outside signed 16-bit range')
      result[field.replace('_raw','_offset')]=vals
    except (KeyError,TypeError,ValueError,ZeroDivisionError) as exc: self.send_json({'ok':False,'error':f'Invalid calibration samples: {exc}'},400); return
