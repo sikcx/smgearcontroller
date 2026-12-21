@@ -2,8 +2,26 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 sudo pacman -S --needed python python-pip python-evdev python-gobject gtk4 bluez bluez-utils
-mkdir -p "$HOME/.local/share/gearvr-control-center"
-cp -a app web daemon assets requirements.txt launch.sh desktop.sh gearvr-control-center.desktop "$HOME/.local/share/gearvr-control-center/"
+
+install_dir="$HOME/.local/share/gearvr-control-center"
+
+# Stop the previous app-managed daemon before replacing its Python code.
+if [[ -x "$install_dir/.venv/bin/python" && -d "$install_dir/app" ]]; then
+  PYTHONPATH="$install_dir" "$install_dir/.venv/bin/python" -m app.daemon_control stop \
+    || echo "Previous app-managed daemon was not stopped automatically; checking legacy service."
+fi
+
+# Retire the legacy systemd daemon so it cannot keep an old copy running
+# or race the newly installed app-managed daemon.
+if systemctl --user cat vrcontroller.service >/dev/null 2>&1; then
+  systemctl --user disable --now vrcontroller.service || {
+    echo "Could not stop legacy vrcontroller.service; aborting to avoid two BLE daemons."
+    exit 1
+  }
+fi
+
+mkdir -p "$install_dir"
+cp -a app web daemon assets requirements.txt launch.sh desktop.sh gearvr-control-center.desktop "$install_dir/"
 
 # Record exactly which source revision this installation contains.
 build_commit="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
@@ -13,8 +31,13 @@ printf '{"commit":"%s","branch":"%s","installed":"%s"}\n' \
   "$build_commit" "$build_branch" "$installed_at" \
   > "$HOME/.local/share/gearvr-control-center/build-info.json"
 python3 -m venv "$HOME/.local/share/gearvr-control-center/.venv"
-"$HOME/.local/share/gearvr-control-center/.venv/bin/pip" install -r "$HOME/.local/share/gearvr-control-center/requirements.txt"
+"$install_dir/.venv/bin/pip" install -r "$install_dir/requirements.txt"
 sudo systemctl enable --now bluetooth
+
+# Start the daemon from the freshly installed source and virtualenv.
+if ! PYTHONPATH="$install_dir" "$install_dir/.venv/bin/python" -m app.daemon_control start; then
+  echo "WARNING: the new daemon did not become ready. Check ~/.cache/vrcontroller/desktop-daemon.log"
+fi
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/gearvr-control-center" <<EOF
 #!/usr/bin/env bash
