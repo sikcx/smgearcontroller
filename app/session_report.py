@@ -47,6 +47,16 @@ def summarize_samples(samples):
                   and math.isfinite(item["timestamp"])]
     timestamps.sort()
     intervals = [(b - a) * 1000 for a, b in zip(timestamps, timestamps[1:]) if b > a]
+    button_events = []
+    previous_buttons = set()
+    for item in cleaned:
+        current_buttons = set(item["buttons"])
+        timestamp = item["timestamp"]
+        for button in sorted(current_buttons - previous_buttons):
+            button_events.append({"timestamp": timestamp, "button": button, "event": "pressed"})
+        for button in sorted(previous_buttons - current_buttons):
+            button_events.append({"timestamp": timestamp, "button": button, "event": "released"})
+        previous_buttons = current_buttons
     sensor_stats = {}
     for field in ("gyro", "accel"):
         axes = {}
@@ -76,6 +86,7 @@ def summarize_samples(samples):
             "max": round(max(intervals), 3) if intervals else None,
         },
         "sensors_raw_counts": sensor_stats,
+        "observed_button_events": button_events,
         "interpretation": (
             "Intervals describe desktop status updates, not individual BLE packets. "
             "Long pauses may reflect coalescing or scheduling and are not proof of packet loss."
