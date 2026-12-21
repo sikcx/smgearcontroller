@@ -95,3 +95,8 @@ The Sensor Status page now reports a rolling raw gyro bias estimate (per-axis me
 ## Native session capture and export (2026-12-22)
 
 The GTK session monitor now retains up to 600 recent status samples and can copy a JSON summary or flat CSV to the clipboard. The JSON report includes observed update counts, older-sample drop count and button-edge totals. Exports intentionally omit Bluetooth addresses; sensor values remain raw counts and status updates may be coalesced. This is a bounded in-memory capture, not a lossless BLE recording. Unit tests cover report structure, CSV fields, missing values and non-finite sensor values.
+
+
+## Session report analysis (2026-12-22)
+
+JSON session exports now include per-axis raw gyroscope and accelerometer sample counts, min/max/mean/population standard deviation, plus sampled desktop update duration and interval statistics. These are deliberately labelled as sampled status-stream statistics, not BLE packet-loss or calibrated sensor claims. Added tests cover normal intervals, sensor summaries, missing values and invalid timestamps.
