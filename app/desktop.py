@@ -321,6 +321,9 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.session_copy_csv = Gtk.Button(label="Copy session CSV")
         self.session_copy_csv.connect("clicked", lambda _button: self.copy_session_report("csv"))
         export_row.append(self.session_copy_csv)
+        clear_button = Gtk.Button(label="Reset capture")
+        clear_button.connect("clicked", self.reset_session_capture)
+        export_row.append(clear_button)
         box.append(export_row)
         self.session_export_note = Gtk.Label(
             label="Keeps the latest 600 status samples in memory. Copy a report before closing the app.",
@@ -376,6 +379,22 @@ class ControlWindow(Gtk.ApplicationWindow):
                 else:
                     bar.set_fraction(0.0)
                     bar.set_text("—")
+
+    def reset_session_capture(self, _button):
+        self.session_history.clear()
+        self.session_samples.clear()
+        self.session_started_at = time.time()
+        self.session_packets = 0
+        self.session_button_counts.clear()
+        self.session_previous_buttons.clear()
+        for key, label in (("packets", "0"), ("interval", "—"), ("jitter", "—"),
+                           ("buttons", "0"), ("battery", "Not reported by daemon")):
+            self.session_summary[key].set_text(label)
+        self.session_button_readout.set_text("Button activity: No presses observed")
+        for bar in self.session_sensor_bars.values():
+            bar.set_fraction(0.0)
+            bar.set_text("—")
+        self.action_label.set_text("Session capture reset.")
 
     def copy_session_report(self, output_format):
         if not self.session_samples:
