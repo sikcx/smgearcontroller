@@ -26,8 +26,12 @@ Turn the controller's inputs into system input events, for example:
 
 ## Status
 
-Touchpad and buttons work as mouse and keys through a uinput daemon. Gyro "air mouse"
-pointing is planned. BLE protocol notes: `doc/protocol.md`.
+Touchpad cursor movement and controller connection have been verified.
+Physical buttons are supported through the uinput daemon. Basic gyro air-mouse
+movement works, with responsiveness and smoothness still needing rework.
+ET-YO324 live telemetry and sensor values need further validation.
+Virtual gamepad and VR runtime integration are not implemented.
+BLE protocol notes: `doc/protocol.md`.
 
 ## Install (Debian 13 package)
 

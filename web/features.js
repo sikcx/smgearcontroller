@@ -5,14 +5,37 @@ let extraSettings={};
 async function loadExtraSettings(){extraSettings=await readSettings()}
 async function persistExtraSettings(){const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(extraSettings)});if(!r.ok)throw Error('Could not save settings')}
 async function loadCalibration(){try{const r=await fetch('/api/calibration');byId('calSaved').textContent=JSON.stringify(await r.json(),null,2)}catch(e){byId('calSaved').textContent=e.message}}
-async function runCalibration(){const samples=[];byId('calProgress').textContent='Capturing';byId('calMessage').textContent='Hold the controller still. Collecting raw samples…';try{for(let i=0;i<20;i++){const r=await fetch('/api/upstream/telemetry');const d=await r.json();const s=d.telemetry?.samples?.[0];if(s)samples.push(s);byId('calProgress').textContent=Math.round((i+1)*5)+'%';await new Promise(resolve=>setTimeout(resolve,250))}if(samples.length<3)throw Error('No usable samples. Connect over Bluetooth and wait for notifications.');const r=await fetch('/api/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples})});const d=await r.json();if(!r.ok)throw Error(d.error||'Calibration failed');byId('calSaved').textContent=JSON.stringify(d.calibration,null,2);byId('calProgress').textContent='Saved';byId('calMessage').textContent=samples.length+' samples averaged. Offsets are reference-only.'}catch(e){byId('calProgress').textContent='Failed';byId('calMessage').textContent=e.message}}
+async function runCalibration(){
+ const samples=[],seen=new Set();
+ byId('calProgress').textContent='Capturing';
+ byId('calMessage').textContent='Hold the controller still. Collecting raw samples…';
+ try{
+  for(let i=0;i<20;i++){
+   const d=await (await fetch('/api/upstream/telemetry',{cache:'no-store'})).json();
+   for(const s of (d.telemetry?.samples||[])){
+    if(Number.isInteger(s.timestamp_raw)&&!seen.has(s.timestamp_raw)){
+     seen.add(s.timestamp_raw);samples.push(s);
+    }
+   }
+   byId('calProgress').textContent=Math.round((i+1)*5)+'%';
+   await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  if(samples.length<12)throw Error('Not enough fresh samples. Check the controller connection.');
+  const r=await fetch('/api/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples,require_stationary:true})});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||'Calibration failed');
+  byId('calSaved').textContent=JSON.stringify(d.calibration,null,2);
+  byId('calProgress').textContent='Saved';
+  byId('calMessage').textContent=samples.length+' samples captured. Gyro offsets apply to air mouse output.';
+ }catch(e){byId('calProgress').textContent='Failed';byId('calMessage').textContent=e.message}
+}
 async function calibrateGyro(){
- const samples=[];byId('airStatus').textContent="Calibrating for 5 seconds — place the controller on a stable surface and don't touch it…";
+ const samples=[], seen=new Set();byId('airStatus').textContent="Calibrating for 5 seconds — place the controller on a stable surface and don't touch it…";
  const end=Date.now()+5000;
  try{
   while(Date.now()<end){
    const d=await (await fetch('/api/upstream/telemetry',{cache:'no-store'})).json();
-   for(const s of (d.telemetry?.samples||[])){if(s?.gyroscope_raw&&s?.accelerometer_raw)samples.push({gyroscope_raw:s.gyroscope_raw,accelerometer_raw:s.accelerometer_raw})}
+   for(const s of (d.telemetry?.samples||[])){if(s?.gyroscope_raw&&s?.accelerometer_raw&&Number.isInteger(s.timestamp_raw)&&!seen.has(s.timestamp_raw)){seen.add(s.timestamp_raw);samples.push(s)}}
    await new Promise(resolve=>setTimeout(resolve,100));
   }
   if(samples.length<12)throw Error('Not enough fresh IMU samples. Check the controller connection.');
@@ -23,13 +46,13 @@ async function calibrateGyro(){
    const sigma=Math.sqrt(values.reduce((sum,v)=>sum+(v-mean)**2,0)/values.length);
    return [axis,sigma];
   }));
-  const r=await fetch('/api/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples})});
+  const r=await fetch('/api/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples:samples.slice(-500),require_stationary:true})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Calibration failed');
   const noiseText=axes.map(axis=>axis.toUpperCase()+' '+noise[axis].toFixed(1)).join(' · ');
   byId('airStatus').textContent='Calibration saved · '+samples.length+' samples. Gyro noise σ (raw counts): '+noiseText+'. Higher spread usually means the controller moved during capture; retry while fully still if needed.';
  }catch(e){byId('airStatus').textContent='Calibration failed: '+e.message}
 }
-async function loadAirMouse(){await loadExtraSettings();const a=extraSettings.air_mouse||{};byId('airEnabled').checked=!!a.enabled;byId('airSens').value=Math.min(10,a.sensitivity??1);byId('airSensX').value=Math.min(10,a.x_sensitivity??1);byId('airSensY').value=Math.min(10,a.y_sensitivity??1);byId('airCurve').value=a.response_curve??1;byId('airSpeed').value=a.max_speed??1800;byId('airSmooth').value=(a.smoothing===undefined||a.smoothing===.55)?.15:a.smoothing;byId('airDeadzone').value=(a.deadzone===undefined||a.deadzone===18||a.deadzone===4)?12:a.deadzone;byId('airInvertX').checked=!!a.invert_x;byId('airInvertY').checked=!!a.invert_y;byId('airBtnTrigger').value=a.mouse_buttons?.trigger||'BTN_LEFT';byId('airBtnClick').value=a.mouse_buttons?.click||'BTN_RIGHT';byId('airAxisX').value=a.horizontal_axis||'z';byId('airAxisY').value=a.vertical_axis||'x';updateAirLabels()}
+async function loadAirMouse(){await loadExtraSettings();const a=extraSettings.air_mouse||{};byId('airEnabled').checked=!!a.enabled;byId('airSens').value=Math.min(10,a.sensitivity??1);byId('airSensX').value=Math.min(10,a.x_sensitivity??1);byId('airSensY').value=Math.min(10,a.y_sensitivity??1);byId('airCurve').value=a.response_curve??1;byId('airSpeed').value=a.max_speed??1800;byId('airSmooth').value=a.smoothing??0.15;byId('airDeadzone').value=a.deadzone??12;byId('airInvertX').checked=!!a.invert_x;byId('airInvertY').checked=!!a.invert_y;byId('airBtnTrigger').value=a.mouse_buttons?.trigger||'BTN_LEFT';byId('airBtnClick').value=a.mouse_buttons?.click||'BTN_RIGHT';byId('airAxisX').value=a.horizontal_axis||'z';byId('airAxisY').value=a.vertical_axis||'x';updateAirLabels()}
 function updateAirLabels(){byId('airSensOut').textContent=Number(byId('airSens').value).toFixed(2)+'×';byId('airCurveOut').textContent=Number(byId('airCurve').value).toFixed(2);byId('airSpeedOut').textContent=Number(byId('airSpeed').value)+' px/s'}
 async function saveAirMouse(){extraSettings.air_mouse={enabled:byId('airEnabled').checked,sensitivity:Number(byId('airSens').value),x_sensitivity:Number(byId('airSensX').value),y_sensitivity:Number(byId('airSensY').value),response_curve:Number(byId('airCurve').value),max_speed:Number(byId('airSpeed').value),smoothing:Number(byId('airSmooth').value),deadzone:Number(byId('airDeadzone').value),invert_x:byId('airInvertX').checked,invert_y:byId('airInvertY').checked,mouse_buttons:{trigger:byId('airBtnTrigger').value,click:byId('airBtnClick').value},horizontal_axis:byId('airAxisX').value,vertical_axis:byId('airAxisY').value};try{await persistExtraSettings();byId('gyroPreview').textContent=byId('airEnabled').checked?'Saved. Gyro mouse enabled; move the controller to move the pointer.':'Saved. Gyro mouse disabled.';refreshAirMouseStatus()}catch(e){alert(e.message)}}
 ['airSens','airCurve','airSpeed'].forEach(id=>byId(id).addEventListener('input',updateAirLabels));

@@ -9,26 +9,45 @@ from urllib.parse import urlparse
 
 try:
  from .input_state import keyboard_should_remain_suspended
+ from .gyro_motion import GyroMotion, stationary_quality
  from .validation import finite_median
+ from .settings_lock import atomic_write_text, read_for_update, settings_transaction
+ from .air_config import AIR_DEFAULTS, validate_air
 except ImportError:  # direct `python app/server.py` launch mode
  from input_state import keyboard_should_remain_suspended
+ from gyro_motion import GyroMotion, stationary_quality
  from validation import finite_median
+ from settings_lock import atomic_write_text, read_for_update, settings_transaction
+ from air_config import AIR_DEFAULTS, validate_air
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / 'web'
 CFG = Path.home()/'.config'/'gearvr-control-center'
-VR_CFG = Path.home()/'.config'/'vrcontroller'
+VR_CFG = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'vrcontroller'
 CFG.mkdir(parents=True, exist_ok=True)
 SETTINGS = CFG/'settings.json'
 PROFILES = CFG/'profiles.json'
 CALIBRATION = CFG/'calibration.json'
 CONFIG_TOML = VR_CFG/'config.toml'
+
+def input_settings_module():
+ try:
+  from . import input_config
+ except ImportError:
+  import input_config
+ return input_config
+
+def passive_lease():
+ try: from .ble_lease import lease
+ except ImportError: from ble_lease import lease
+ return lease
 lock = threading.Lock()
 scan_cache = {'items': [], 'updated': 0, 'scanning': False}
 daemon_lock = threading.RLock()
 daemon_process = None
 daemon_owner = "none"  # none, dashboard, external, external-service
 daemon_unit = None
+independent_runtime = False
 supervision = {'state':'starting','restart_attempts':0,'last_error':None,
                'next_retry':None,'healthy_since':None}
 MAX_DAEMON_RESTARTS = 3
@@ -49,9 +68,7 @@ TELEMETRY_TIMEOUT = 5.0
 gyro_output_lock = threading.Lock()
 gyro_output = {'active':False,'available':None,'error':None,'device':None}
 gyro_device = None
-gyro_last_timestamp = None
-gyro_smooth = [0.0, 0.0]
-gyro_remainder = [0.0, 0.0]
+gyro_motion = GyroMotion()
 gyro_previous_buttons = set()
 gyro_active_buttons = set()
 
@@ -66,6 +83,7 @@ keyboard_long_fired = set()
 keyboard_toggled_keys = set()
 keyboard_last_repeat = {}
 keyboard_suspended = False
+keyboard_output_error = None
 KEYBOARD_BUTTONS = ('trigger','click','home','back','vol_up','vol_down')
 KEYBOARD_ALLOWED = {
  'KEY_A','KEY_B','KEY_C','KEY_D','KEY_E','KEY_F','KEY_G','KEY_H','KEY_I','KEY_J',
@@ -85,12 +103,14 @@ def _keyboard_output_update(snapshot):
  global keyboard_device, keyboard_active_keys, keyboard_previous_buttons
  global keyboard_down_at, keyboard_last_tap, keyboard_long_fired
  global keyboard_toggled_keys, keyboard_last_repeat, keyboard_suspended
- settings=read_json(SETTINGS,DEFAULTS)
+ global keyboard_output_error
+ settings=read_cached_json(SETTINGS,DEFAULTS)
  config=settings.get('keyboard',{})
  now=time.monotonic()
  with keyboard_lock:
   try:
    from evdev import UInput, ecodes
+   keyboard_output_error=None
    buttons=(snapshot.get('packet') or {}).get('buttons') or []
    if not isinstance(buttons,list): buttons=[]
    pressed=set(button for button in buttons if button in KEYBOARD_BUTTONS)
@@ -174,10 +194,12 @@ def _keyboard_output_update(snapshot):
    keyboard_active_keys=wanted
    keyboard_previous_buttons=pressed
   except Exception as exc:
+   keyboard_output_error=str(exc)
    if keyboard_device is not None:
     try: keyboard_device.close()
     except Exception: pass
    keyboard_device=None; keyboard_active_keys=set(); keyboard_previous_buttons=set()
+   keyboard_toggled_keys=set()
 
 def upstream_normalise(snapshot):
  packet = snapshot.get('packet') or {}
@@ -186,7 +208,7 @@ def upstream_normalise(snapshot):
  for sample in imu:
   accel = sample.get('accel') or [0,0,0]
   gyro = sample.get('gyro') or [0,0,0]
-  samples.append({'accelerometer_raw':dict(zip(('x','y','z'),accel)),
+  samples.append({'timestamp_raw':sample.get('t'), 'accelerometer_raw':dict(zip(('x','y','z'),accel)),
                   'gyroscope_raw':dict(zip(('x','y','z'),gyro))})
  touch = packet.get('touch')
  buttons_list = packet.get('buttons') or []
@@ -201,8 +223,8 @@ def upstream_normalise(snapshot):
 
 def _gyro_output_update(snapshot):
  """Convert fresh, calibrated upstream IMU samples into relative pointer events."""
- global gyro_device, gyro_last_timestamp, gyro_smooth, gyro_remainder, gyro_previous_buttons, gyro_active_buttons
- settings=read_json(SETTINGS,DEFAULTS).get('air_mouse',{})
+ global gyro_device, gyro_previous_buttons, gyro_active_buttons
+ settings=read_cached_json(SETTINGS,DEFAULTS).get('air_mouse',{})
  enabled=bool(settings.get('enabled',False))
  with gyro_output_lock:
   if not enabled:
@@ -210,17 +232,15 @@ def _gyro_output_update(snapshot):
     try: gyro_device.close()
     except Exception: pass
     gyro_device=None
-   gyro_last_timestamp=None; gyro_smooth=[0.0,0.0]; gyro_remainder=[0.0,0.0]
+   gyro_motion.reset()
    gyro_previous_buttons=set(); gyro_active_buttons=set()
    gyro_output.update(active=False,error=None,device=None)
    return
   try:
+   from evdev import UInput, ecodes
    if gyro_device is None:
-    from evdev import UInput, ecodes
     gyro_device=UInput({ecodes.EV_KEY:[ecodes.BTN_LEFT,ecodes.BTN_RIGHT,ecodes.BTN_MIDDLE],ecodes.EV_REL:[ecodes.REL_X,ecodes.REL_Y]},name='Gear VR Gyro Air Mouse')
     gyro_output.update(available=True,device=gyro_device.device.path if gyro_device.device else 'uinput',error=None)
-   else:
-    from evdev import ecodes
    packet=snapshot.get('packet') or {}
    physical=set(packet.get('buttons') or [])
    button_map=settings.get('mouse_buttons',{'trigger':'BTN_LEFT','click':'BTN_RIGHT'})
@@ -234,60 +254,14 @@ def _gyro_output_update(snapshot):
    if changed: gyro_device.syn()
    gyro_active_buttons=wanted_buttons
    gyro_previous_buttons=physical
-   samples=packet.get('imu') or []
-   valid=[s for s in samples if isinstance(s.get('gyro'),list) and len(s['gyro'])==3 and isinstance(s.get('t'),(int,float))]
-   if not valid: return
-   timestamp=int(valid[-1]['t']) & 0xFFFFFFFF
-   if gyro_last_timestamp is None:
-    gyro_last_timestamp=timestamp
-    gyro_output.update(active=True,error=None)
-    return
-   # The controller timestamp is a wrapping ~1 MHz counter.
-   ticks=(timestamp-gyro_last_timestamp) & 0xFFFFFFFF
-   gyro_last_timestamp=timestamp
-   dt=ticks/1000000.0
-   if dt<0.002 or dt>0.12: return
-   avg=[sum(float(s['gyro'][i]) for s in valid)/len(valid) for i in range(3)]
-   calibration=read_json(CALIBRATION,{})
+   samples=snapshot.get('imu_batch')
+   if samples is None: samples=packet.get('imu') or []
+   calibration=read_cached_json(CALIBRATION,{})
    offset=calibration.get('gyroscope_offset') or {}
-   tune=settings
-   sensitivity=max(0.05,min(10.0,float(tune.get('sensitivity',1.0))))
-   smoothing_value=float(tune.get('smoothing',0.15))
-   smoothing=0.15 if abs(smoothing_value-0.55)<0.0001 else max(0.0,min(0.95,smoothing_value))
-   deadzone_value=float(tune.get('deadzone',4.0))
-   deadzone=12.0 if abs(deadzone_value-4.0)<0.0001 or abs(deadzone_value-18.0)<0.0001 else max(0.0,min(80.0,deadzone_value))
-   # Yaw (Z) drives horizontal movement; pitch (X) drives vertical.
-   axis_names=('x','y','z')
-   horizontal=tune.get('horizontal_axis','z'); vertical=tune.get('vertical_axis','x')
-   if horizontal not in axis_names: horizontal='z'
-   if vertical not in axis_names: vertical='x'
-   raw=[avg[axis_names.index(horizontal)]-float(offset.get(horizontal,0)), avg[axis_names.index(vertical)]-float(offset.get(vertical,0))]
-   curve=max(0.5,min(2.5,float(tune.get('response_curve',1.0))))
-   target=[]
-   for value in raw:
-    value=max(-2500.0,min(2500.0,value))
-    value=0.0 if abs(value)<deadzone else value-(deadzone if value>0 else -deadzone)
-    magnitude=abs(value)/2500.0
-    target.append((1 if value>=0 else -1)*(magnitude**curve)*2500.0)
-   k=1.0-smoothing
-   gyro_smooth=[gyro_smooth[i]+k*(target[i]-gyro_smooth[i]) for i in range(2)]
-   # Independent axis gain, then cap pointer velocity to avoid sudden jumps.
-   x_gain=max(0.05,min(10.0,sensitivity*float(tune.get('x_sensitivity',1.0))))
-   y_gain=max(0.05,min(10.0,sensitivity*float(tune.get('y_sensitivity',1.0))))
-   dx=gyro_smooth[0]*dt*1.5*x_gain*(-1 if tune.get('invert_x') else 1)
-   dy=gyro_smooth[1]*dt*1.5*y_gain*(-1 if tune.get('invert_y') else 1)
-   max_speed=max(100.0,min(6000.0,float(tune.get('max_speed',1800.0))))
-   dx=max(-max_speed*dt,min(max_speed*dt,dx))
-   dy=max(-max_speed*dt,min(max_speed*dt,dy))
-   out=[]
-   for i,value in enumerate((dx,dy)):
-    total=value+gyro_remainder[i]
-    whole=int(total)
-    gyro_remainder[i]=total-whole
-    out.append(whole)
-   if out[0] or out[1]:
-    gyro_device.write(ecodes.EV_REL,ecodes.REL_X,out[0])
-    gyro_device.write(ecodes.EV_REL,ecodes.REL_Y,out[1])
+   dx,dy=gyro_motion.update(samples,settings,offset)
+   if dx or dy:
+    if dx: gyro_device.write(ecodes.EV_REL,ecodes.REL_X,dx)
+    if dy: gyro_device.write(ecodes.EV_REL,ecodes.REL_Y,dy)
     gyro_device.syn()
    gyro_output.update(active=True,error=None)
   except Exception as exc:
@@ -296,13 +270,14 @@ def _gyro_output_update(snapshot):
     try: gyro_device.close()
     except Exception: pass
     gyro_device=None
+   gyro_active_buttons=set(); gyro_previous_buttons=set()
+   gyro_motion.reset()
 
 def release_virtual_inputs():
  """Release dashboard-owned outputs even if one device fails during cleanup."""
  global keyboard_device, keyboard_active_keys, keyboard_toggled_keys, keyboard_previous_buttons
  global keyboard_down_at, keyboard_last_tap, keyboard_long_fired, keyboard_last_repeat
- global gyro_device, gyro_active_buttons, gyro_previous_buttons, gyro_last_timestamp
- global gyro_smooth, gyro_remainder
+ global gyro_device, gyro_active_buttons, gyro_previous_buttons
  with output_lock:
   with keyboard_lock:
    if keyboard_device is not None:
@@ -330,7 +305,7 @@ def release_virtual_inputs():
      try: gyro_device.close()
      except Exception: pass
    gyro_device=None; gyro_active_buttons=set(); gyro_previous_buttons=set()
-   gyro_last_timestamp=None; gyro_smooth=[0.0,0.0]; gyro_remainder=[0.0,0.0]
+   gyro_motion.reset()
    gyro_output.update(active=False,device=None)
 
 def _upstream_reader():
@@ -350,8 +325,9 @@ def _upstream_reader():
      with output_lock:
       if reader_stop.is_set(): break
       if snap.get('state')=='connected' and raw and time.monotonic()-last_change<=TELEMETRY_TIMEOUT:
-       _gyro_output_update(snap)
-       _keyboard_output_update(snap)
+       if not (snap.get('desktop_output') or {}).get('available'):
+        _gyro_output_update(snap)
+        _keyboard_output_update(snap)
       else: release_virtual_inputs()
      with upstream_lock:
       previous_state=upstream_cache.get('state')
@@ -399,7 +375,9 @@ def daemon_target():
  """Prefer the daemon bundled in this repository; retain external fallbacks."""
  bundled = ROOT / 'daemon'
  if (bundled / 'vrcontroller' / '__main__.py').is_file():
-  return [sys.executable, '-m', 'vrcontroller', '-v'], str(bundled)
+  local_python=ROOT/'.venv'/'bin'/'python'
+  python=str(local_python) if os.access(local_python,os.X_OK) else sys.executable
+  return [python, '-u', '-m', 'vrcontroller', '-v'], str(bundled)
  binary = shutil.which('vrcontroller')
  if binary:
   return [binary, '-v'], None
@@ -442,6 +420,26 @@ def daemon_lock_held():
  return False
 
 
+def wait_for_daemon_ready(process, timeout=12):
+ """Wait for the status listener, or return early if the supervisor exits."""
+ deadline=time.monotonic()+timeout
+ while time.monotonic()<deadline:
+  if process.poll() is not None: return False
+  if daemon_status_available(): return True
+  time.sleep(0.2)
+ return False
+
+
+def startup_log_since(offset):
+ """Return only output written by the latest launch attempt."""
+ try:
+  with DAEMON_LOG.open('rb') as log:
+   log.seek(offset)
+   return log.read(8192).decode('utf-8','replace').strip()
+ except OSError:
+  return ''
+
+
 def start_daemon():
  global daemon_process, daemon_owner, daemon_unit
  with daemon_lock:
@@ -456,7 +454,7 @@ def start_daemon():
   command,cwd=daemon_target()
   if not command:
    return {'ok':False,'stdout':'','stderr':'No controller daemon executable found.'}
-  supervisor=[sys.executable,str(ROOT/'app'/'daemon_supervisor.py'),*command]
+  supervisor=[sys.executable,'-u',str(ROOT/'app'/'daemon_supervisor.py'),*command]
   unit=None
   # Use a uniquely named transient service when a user manager is available.
   manager=run(['systemctl','--user','show','-p','Version','--value'])
@@ -465,21 +463,40 @@ def start_daemon():
    supervisor=['systemd-run','--user','--quiet','--wait','--pipe','--collect',
                '--unit='+unit,'--property=KillMode=control-group',
                '--working-directory='+str(cwd or ROOT),*supervisor]
-  try:
-   DAEMON_LOG.parent.mkdir(parents=True,exist_ok=True)
-   with DAEMON_LOG.open('ab') as log:
-    process=subprocess.Popen(supervisor,cwd=cwd,stdin=subprocess.PIPE,
-                             stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
-   daemon_process=process
-   daemon_unit=unit
-   daemon_owner='dashboard'
-   time.sleep(0.35)
-   if process.poll() is not None:
-    stop_daemon()
-    return {'ok':False,'stdout':'','stderr':f'Daemon supervisor exited. Check {DAEMON_LOG}'}
-   return {'ok':True,'stdout':f'Started dashboard-owned supervisor (PID {process.pid}).','stderr':''}
-  except Exception as exc:
-   return {'ok':False,'stdout':'','stderr':str(exc)}
+  direct=[sys.executable,'-u',str(ROOT/'app'/'daemon_supervisor.py'),*command]
+  for launch,launch_unit in ([(supervisor,unit),(direct,None)] if unit else [(direct,None)]):
+   try:
+    DAEMON_LOG.parent.mkdir(parents=True,exist_ok=True)
+    with DAEMON_LOG.open('ab',buffering=0) as log:
+     offset=log.tell()
+     log.write(f'\nDashboard launch: {launch_unit or "local supervisor"}\n'.encode())
+     process=subprocess.Popen(launch,cwd=cwd,stdin=subprocess.PIPE,
+                              stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+    daemon_process=process
+    daemon_unit=launch_unit
+    daemon_owner='dashboard'
+    if wait_for_daemon_ready(process):
+     return {'ok':True,'stdout':f'Started dashboard-owned supervisor (PID {process.pid}).','stderr':''}
+    code=process.poll()
+    detail=startup_log_since(offset)
+    reason=f'exit {code}' if code is not None else 'status listener timed out'
+    stopped=stop_daemon()
+    if not stopped['ok']: return stopped
+    error=f'Daemon startup failed ({reason}). {detail or "No output captured."} Log: {DAEMON_LOG}'
+    if not launch_unit: return {'ok':False,'stdout':'','stderr':error}
+    with DAEMON_LOG.open('ab') as log:
+     log.write(b'Systemd launch failed; trying local supervisor.\n')
+   except (OSError,subprocess.SubprocessError) as exc:
+    if daemon_owner=='dashboard':
+     stopped=stop_daemon()
+     if not stopped['ok']: return stopped
+    if launch_unit:
+     try:
+      with DAEMON_LOG.open('ab') as log:
+       log.write(f'Systemd launch failed: {exc}; trying local supervisor.\n'.encode())
+     except OSError: pass
+     continue
+    return {'ok':False,'stdout':'','stderr':f'Daemon launch failed: {exc}'}
 
 
 def stop_daemon():
@@ -557,9 +574,25 @@ def read_json(path, default):
  try: return json.loads(path.read_text())
  except Exception: return default
 
+_json_cache = {}
+def read_cached_json(path, default):
+ try:
+  stat=path.stat()
+  stamp=(stat.st_mtime_ns,stat.st_size)
+ except FileNotFoundError:
+  stamp=None
+ cached=_json_cache.get(path)
+ if cached is None or cached[0]!=stamp:
+  cached=(stamp,read_for_update(path,default))
+  _json_cache[path]=cached
+ return cached[1]
+
 def write_json(path, data):
  path.parent.mkdir(parents=True, exist_ok=True)
- tmp=path.with_suffix(path.suffix+'.tmp'); tmp.write_text(json.dumps(data,indent=2)); tmp.replace(path)
+ tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+ try:
+  tmp.write_text(json.dumps(data,indent=2,allow_nan=False)); tmp.replace(path)
+ finally: tmp.unlink(missing_ok=True)
 
 def run(args, timeout=8, cwd=None):
  try:
@@ -569,6 +602,21 @@ def run(args, timeout=8, cwd=None):
  except subprocess.TimeoutExpired: return {'ok':False,'code':124,'stdout':'','stderr':'Command timed out'}
 
 def status():
+ if independent_runtime:
+  try: from .daemon_control import DaemonControl
+  except ImportError: from daemon_control import DaemonControl
+  managed=DaemonControl().status()
+  upstream=upstream_status()
+  owner=managed['owner']
+  return {'service':{'managed':'independent daemon','systemd':'external systemd service',
+                     'external':'external daemon','none':'stopped'}[owner],
+          'owner':owner,'supervision':{'state':'running' if managed['reachable'] else
+                                       ('starting' if owner=='managed' else 'stopped'),
+                                       'last_error':managed.get('last_error')},
+          'daemon_reachable':managed['reachable'],'connected_hint':upstream.get('state')=='connected',
+          'upstream_state':upstream.get('state'),'upstream_address':upstream.get('address'),
+          'upstream_rate':upstream.get('rate',0),'status_url':'http://127.0.0.1:8765/',
+          'status_excerpt':str(upstream.get('state','waiting'))}
  with daemon_lock:
   owner=daemon_owner
   health=dict(supervision)
@@ -637,19 +685,46 @@ auto_pair = true
 
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
+ def send_body(self,raw,content_type,code=200,cache_control=None):
+  """Send a response, tolerating clients that have already disconnected."""
+  try:
+   self.send_response(code)
+   self.send_header('Content-Type',content_type)
+   self.send_header('Content-Length',str(len(raw)))
+   self.send_header('X-Content-Type-Options','nosniff')
+   if cache_control: self.send_header('Cache-Control',cache_control)
+   self.end_headers()
+   self.wfile.write(raw)
+  except (BrokenPipeError,ConnectionResetError):
+   self.close_connection=True
+ def send_error(self,*args,**kwargs):
+  try:
+   super().send_error(*args,**kwargs)
+  except (BrokenPipeError,ConnectionResetError):
+   self.close_connection=True
  def send_json(self,obj,code=200):
-  raw=json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.end_headers(); self.wfile.write(raw)
+  raw=json.dumps(obj).encode()
+  self.send_body(raw,'application/json',code,cache_control='no-store')
  def do_GET(self):
   path=urlparse(self.path).path
   if path=='/api/status': self.send_json(status()); return
   if path=='/api/upstream/telemetry': self.send_json(upstream_status()); return
   if path=='/api/keyboard/status':
    cfg=read_json(SETTINGS,DEFAULTS).get('keyboard',{})
+   remote=upstream_cache.get('desktop_output') or {}
+   if remote.get('available'):
+    self.send_json({'enabled':bool(cfg.get('enabled',False)),'available':True,
+                    'active_keys':remote.get('keyboard_active',[]),'buttons':list(KEYBOARD_BUTTONS),
+                    'suspended':False,'error':remote.get('keyboard_error')})
+    return
    with keyboard_lock:
     self.send_json({'enabled':bool(cfg.get('enabled',False)),'available':keyboard_device is not None,
                     'active_keys':sorted(keyboard_active_keys),'buttons':list(KEYBOARD_BUTTONS),'suspended':keyboard_suspended})
    return
   if path=='/api/airmouse/status':
+   remote=upstream_cache.get('desktop_output') or {}
+   if remote.get('available'):
+    self.send_json(remote.get('gyro') or {}); return
    with gyro_output_lock: self.send_json(dict(gyro_output))
    return
   if path=='/api/sensors/analysis':
@@ -765,6 +840,12 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/devices':
    with lock: self.send_json(scan_cache); return
   if path=='/api/logs':
+   if independent_runtime:
+    file=Path.home()/'.cache'/'vrcontroller'/'desktop-daemon.log'
+    if file.exists():
+     try: self.send_json({'ok':True,'stdout':file.read_text(errors='replace')[-20000:],'stderr':''})
+     except OSError as exc: self.send_json({'ok':False,'stdout':'','stderr':str(exc)})
+     return
    r=run(['journalctl','--user','-u','vrcontroller.service','-n','100','--no-pager'],timeout=5)
    if not user_service_exists():
     try: r={'ok':True,'stdout':DAEMON_LOG.read_text(errors='replace')[-20000:] if DAEMON_LOG.exists() else 'No dashboard-managed daemon log yet.','stderr':''}
@@ -772,19 +853,35 @@ class Handler(BaseHTTPRequestHandler):
    self.send_json(r); return
   if path=='/api/config':
    self.send_json({'path':str(CONFIG_TOML),'exists':CONFIG_TOML.exists(),'content':CONFIG_TOML.read_text() if CONFIG_TOML.exists() else ''}); return
+  if path=='/api/input-config':
+   try:
+    self.send_json({'settings':input_settings_module().read_settings(CONFIG_TOML)})
+   except (ValueError,OSError,ImportError) as exc:
+    self.send_json({'error':str(exc)},400)
+   return
   file=WEB/'index.html' if path=='/' else (WEB/path.lstrip('/'))
   if not file.resolve().is_relative_to(WEB.resolve()) or not file.is_file(): self.send_error(404); return
-  data=file.read_bytes(); self.send_response(200); mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'}.get(file.suffix,'text/plain; charset=utf-8'); self.send_header('Content-Type',mime); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
+  data=file.read_bytes(); mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'}.get(file.suffix,'text/plain; charset=utf-8')
+  self.send_body(data,mime)
  def do_POST(self):
-  global keyboard_suspended, keyboard_active_keys, keyboard_toggled_keys, keyboard_previous_buttons
-  global keyboard_device, gyro_device, gyro_active_buttons, gyro_last_timestamp, gyro_smooth, gyro_remainder
   path=urlparse(self.path).path
   try:
    length=int(self.headers.get('Content-Length','0'))
    if length<0 or length>65536: self.send_json({'ok':False,'error':'Request body too large'},413); return
    data=json.loads(self.rfile.read(length) or b'{}')
    if not isinstance(data,dict): raise ValueError('JSON body must be an object')
+   json.dumps(data,allow_nan=False)  # Reject non-finite JSON numbers before saving.
   except Exception: self.send_json({'ok':False,'error':'Invalid JSON'},400); return
+  if path in ('/api/settings','/api/output/emergency-stop','/api/keyboard/release','/api/import'):
+   try:
+    with settings_transaction(SETTINGS):
+     self.handle_post(path,data)
+   except (OSError,ValueError) as exc:
+    self.send_json({'ok':False,'error':str(exc)},400)
+  else: self.handle_post(path,data)
+ def handle_post(self,path,data):
+  global keyboard_suspended, keyboard_active_keys, keyboard_toggled_keys, keyboard_previous_buttons
+  global keyboard_device, gyro_device, gyro_active_buttons
   if path=='/api/connect':
    address=str(data.get('address','')).strip()
    if not re.fullmatch(r'[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}',address):
@@ -792,7 +889,16 @@ class Handler(BaseHTTPRequestHandler):
    try:
     try: from .ble_session import session
     except ImportError: from ble_session import session
-    self.send_json({'ok':True,'session':session.connect(address)})
+    if independent_runtime:
+     lease=passive_lease()
+     with lease.lock:
+      lease.acquire()
+      try: connection=session.connect(address)
+      except Exception:
+       lease.release()
+       raise
+    else: connection=session.connect(address)
+    self.send_json({'ok':True,'session':connection})
    except ImportError:
     self.send_json({'ok':False,'error':'Bleak is not installed. Run the project installer.'},503)
    except Exception as e:
@@ -802,7 +908,13 @@ class Handler(BaseHTTPRequestHandler):
    try:
     try: from .ble_session import session
     except ImportError: from ble_session import session
-    self.send_json({'ok':True,'session':session.disconnect()})
+    if independent_runtime:
+     lease=passive_lease()
+     with lease.lock:
+      connection=session.disconnect()
+      lease.release()
+    else: connection=session.disconnect()
+    self.send_json({'ok':True,'session':connection})
    except Exception as e: self.send_json({'ok':False,'error':str(e)},500)
    return
   if path=='/api/scan':
@@ -813,7 +925,14 @@ class Handler(BaseHTTPRequestHandler):
    action=data.get('action')
    cmds={'start','stop','restart','enable','disable','pair'}
    if action not in cmds: self.send_json({'ok':False,'error':'Unknown action'},400); return
-   if action in ('start','stop','restart'): result=control_daemon(action)
+   if action in ('start','stop','restart'):
+    if independent_runtime:
+     try: from .daemon_control import DaemonControl
+     except ImportError: from daemon_control import DaemonControl
+     result=getattr(DaemonControl(),action)()
+     result={'ok':result['ok'],'stdout':result['message'] if result['ok'] else '',
+             'stderr':result['message'] if not result['ok'] else ''}
+    else: result=control_daemon(action)
    elif action in ('enable','disable'):
     result=run(['systemctl','--user',action,'vrcontroller.service'],timeout=15) if user_service_exists() else {'ok':False,'stdout':'','stderr':'No vrcontroller systemd user service is installed; direct launch does not need enable/disable.'}
    elif action=='pair':
@@ -827,7 +946,7 @@ class Handler(BaseHTTPRequestHandler):
    else: self.send_json({'ok':False,'error':'Unknown action'},400); return
    self.send_json(result); return
   if path=='/api/output/emergency-stop':
-   settings=read_json(SETTINGS,DEFAULTS)
+   settings=read_for_update(SETTINGS,DEFAULTS)
    settings.setdefault('air_mouse',{})['enabled']=False
    settings.setdefault('keyboard',{})['enabled']=False
    write_json(SETTINGS,settings)
@@ -839,8 +958,7 @@ class Handler(BaseHTTPRequestHandler):
       for code in gyro_active_buttons:
        if hasattr(ecodes,code): gyro_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
       gyro_device.syn(); gyro_device.close()
-     gyro_device=None; gyro_active_buttons=set(); gyro_last_timestamp=None
-     gyro_smooth=[0.0,0.0]; gyro_remainder=[0.0,0.0]
+     gyro_device=None; gyro_active_buttons=set(); gyro_motion.reset()
      gyro_output.update(active=False,error=None,device=None)
     except Exception as exc: errors.append('mouse: '+str(exc))
    with keyboard_lock:
@@ -857,6 +975,12 @@ class Handler(BaseHTTPRequestHandler):
    self.send_json({'ok':not errors,'mouse_enabled':False,'keyboard_enabled':False,'keyboard_suspended':True,'errors':errors,'message':'Virtual mouse and keyboard disabled; held outputs released. Bluetooth daemon remains running.'},500 if errors else 200)
    return
   if path=='/api/keyboard/release':
+   if independent_runtime:
+    settings=read_for_update(SETTINGS,DEFAULTS)
+    settings['keyboard_release_token']=uuid.uuid4().hex
+    write_json(SETTINGS,settings)
+    self.send_json({'ok':True,'suspended':True,'message':'Release requested from the daemon.'})
+    return
    with keyboard_lock:
     try:
      if keyboard_device is not None:
@@ -869,7 +993,7 @@ class Handler(BaseHTTPRequestHandler):
     except Exception as exc: self.send_json({'ok':False,'error':str(exc)},500)
    return
   if path=='/api/settings':
-   old=read_json(SETTINGS,DEFAULTS); old.update(data)
+   old=read_for_update(SETTINGS,DEFAULTS); old.update(data)
    air=old.get('air_mouse',{})
    if not isinstance(air,dict): self.send_json({'ok':False,'error':'air_mouse must be an object'},400); return
    for key,default_axis in [('horizontal_axis','z'),('vertical_axis','x')]:
@@ -913,18 +1037,33 @@ class Handler(BaseHTTPRequestHandler):
    if data.get('format')!='gearvr-control-center-backup-v1': self.send_json({'ok':False,'error':'Unsupported backup format'},400); return
    settings=data.get('settings'); profiles=data.get('profiles'); calibration=data.get('calibration')
    if not isinstance(settings,dict) or not isinstance(profiles,dict) or not isinstance(calibration,dict): self.send_json({'ok':False,'error':'Backup is missing valid settings, profiles or calibration objects'},400); return
+   try:
+    air=settings.get('air_mouse',{})
+    if not isinstance(air,dict) or not isinstance(settings.get('keyboard',{}),dict):
+     raise ValueError('Invalid input settings')
+    validate_air({**AIR_DEFAULTS,**air},allow_extra=True)
+   except (TypeError,ValueError) as exc:
+    self.send_json({'ok':False,'error':str(exc)},400); return
    if len(profiles)>50 or any(not isinstance(k,str) or not k.strip() or len(k)>48 or not isinstance(v,dict) for k,v in profiles.items()): self.send_json({'ok':False,'error':'Invalid profile collection'},400); return
-   write_json(SETTINGS,settings); write_json(PROFILES,profiles); write_json(CALIBRATION,calibration)
    config=data.get('daemon_config','')
-   if isinstance(config,str) and len(config)<=50000 and '\x00' not in config and config:
-    VR_CFG.mkdir(parents=True,exist_ok=True); CONFIG_TOML.write_text(config)
-   self.send_json({'ok':True,'message':'Backup restored. Restart the dashboard to reload any daemon config changes.'}); return
+   if not isinstance(config,str) or len(config)>50000 or '\x00' in config:
+    self.send_json({'ok':False,'error':'Invalid daemon config'},400); return
+   if config:
+    try: input_settings_module().validate_text(config)
+    except (ValueError,ImportError) as exc:
+     self.send_json({'ok':False,'error':str(exc)},400); return
+   write_json(SETTINGS,settings); write_json(PROFILES,profiles); write_json(CALIBRATION,calibration)
+   if config:
+    with settings_transaction(CONFIG_TOML): atomic_write_text(CONFIG_TOML,config)
+   self.send_json({'ok':True,'message':'Backup restored. Restart the daemon to apply input config changes.'}); return
   if path=='/api/calibration':
    samples=data.get('samples')
    if not isinstance(samples,list) or not 3 <= len(samples) <= 500: self.send_json({'ok':False,'error':'Provide 3–500 telemetry samples'},400); return
    fields=('accelerometer_raw','gyroscope_raw')
    result={'samples':len(samples),'updated':int(time.time())}
    try:
+    if data.get('require_stationary'):
+     result['stationary_quality']=stationary_quality(samples)
     for field in fields:
      axes=('x','y','z'); vals={}
      for axis in axes:
@@ -942,10 +1081,21 @@ class Handler(BaseHTTPRequestHandler):
     if name not in profiles and len(profiles)>=50: self.send_json({'ok':False,'error':'Profile limit reached (50)'},400); return
     profiles[name]=read_json(SETTINGS,DEFAULTS)
    write_json(PROFILES,profiles); self.send_json({'ok':True,'profiles':profiles}); return
+  if path=='/api/input-config':
+   try:
+    settings=input_settings_module().update_settings(CONFIG_TOML,data)
+    self.send_json({'ok':True,'settings':settings,'message':'Saved. Restart the dashboard-owned daemon to apply changes; restart external daemons through their owner.'})
+   except (ValueError,OSError,ImportError) as exc:
+    self.send_json({'ok':False,'error':str(exc)},400)
+   return
   if path=='/api/config':
    content=str(data.get('content',''))
    if len(content)>50000 or '\x00' in content: self.send_json({'ok':False,'error':'Config too large or invalid'},400); return
-   VR_CFG.mkdir(parents=True,exist_ok=True); CONFIG_TOML.write_text(content); self.send_json({'ok':True,'path':str(CONFIG_TOML)}); return
+   try: input_settings_module().validate_text(content)
+   except (ValueError,ImportError) as exc:
+    self.send_json({'ok':False,'error':str(exc)},400); return
+   with settings_transaction(CONFIG_TOML): atomic_write_text(CONFIG_TOML,content)
+   self.send_json({'ok':True,'path':str(CONFIG_TOML)}); return
   self.send_error(404)
 
 def supervise_daemon_once(now=None):
@@ -1005,37 +1155,45 @@ def _terminate_dashboard(signum, frame):
  raise SystemExit(128 + signum)
 
 
-def shutdown_dashboard(server):
+def shutdown_dashboard(server, stop_owned=True):
  """Stop output and owned processes before closing the HTTP listener."""
  reader_stop.set()
  release_virtual_inputs()
- result=stop_daemon()
+ if not stop_owned:
+  lease=passive_lease()
+  with lease.lock:
+   if lease.file:
+    try:
+     try: from .ble_session import session
+     except ImportError: from ble_session import session
+     session.disconnect()
+    except Exception as exc:
+     print(f'Passive session shutdown failed: {exc}',file=sys.stderr)
+    finally: lease.release()
+ result=stop_daemon() if stop_owned else {'ok':True}
  server.server_close()
  return result
 
 
 if __name__=='__main__':
  import signal
- server=ThreadingHTTPServer(('127.0.0.1',8766),Handler)
- print('Gear VR Control Center: http://127.0.0.1:8766')
+ independent_runtime=True
+ port=int(os.environ.get('GEARVR_DASHBOARD_PORT','8766'))
+ server=ThreadingHTTPServer(('127.0.0.1',port),Handler)
+ print(f'Gear VR Control Center: http://127.0.0.1:{port}')
  signal.signal(signal.SIGTERM,_terminate_dashboard)
  signal.signal(signal.SIGINT,_terminate_dashboard)
  try:
-  # Start both halves together. The daemon waits safely if the controller is
-  # not paired or powered on yet.
-  started=start_daemon()
-  if not started['ok']:
-   supervision.update(state='failed',last_error=started.get('stderr') or 'Daemon startup failed.')
+  # The daemon is controlled explicitly and survives either UI closing.
   ensure_upstream_reader()
-  threading.Thread(target=_watch_daemon_lifecycle,args=(server,),
-                   name='service-lifecycle',daemon=True).start()
-  try:
-   import webbrowser
-   threading.Timer(.7,lambda:webbrowser.open('http://127.0.0.1:8766')).start()
-  except Exception:
-   pass
+  if not os.environ.get('GEARVR_NO_BROWSER'):
+   try:
+    import webbrowser
+    threading.Timer(.7,lambda:webbrowser.open(f'http://127.0.0.1:{port}')).start()
+   except Exception:
+    pass
   server.serve_forever()
  except KeyboardInterrupt:
   pass
  finally:
-  shutdown_dashboard(server)
+  shutdown_dashboard(server, stop_owned=False)

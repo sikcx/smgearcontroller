@@ -1,6 +1,27 @@
 # Gear VR Control Center — CachyOS
 
-A local-only control panel and BLE/uinput daemon for the Samsung Gear VR Controller **ET-YO324 / SM-R324** on Linux. The daemon is bundled under `daemon/vrcontroller`, so the dashboard and controller driver are maintained and pulled from this single repository. The bundled daemon is based on [tapiau/Samsung-VR-Controller](https://github.com/tapiau/Samsung-VR-Controller) under its MIT license; see `daemon/LICENSE`.
+A native GTK4 control center, optional browser dashboard and BLE/uinput daemon
+for the Samsung Gear VR Controller **ET-YO324 / SM-R324** on Linux. The daemon
+is bundled under `daemon/vrcontroller` and is based on
+[tapiau/Samsung-VR-Controller](https://github.com/tapiau/Samsung-VR-Controller)
+under its MIT license. See `daemon/LICENSE`.
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| Dashboard and daemon communication | Verified working |
+| BLE controller connection | Verified working |
+| Touchpad desktop cursor | Verified working |
+| Physical buttons | Supported |
+| ET-YO324 live telemetry and sensor values | Needs validation |
+| Gyro air mouse | Timestamped rate processing implemented; physical tuning still needs validation |
+| Standalone BLE driver | Not implemented |
+| Virtual gamepad | Not implemented |
+| VR runtime bridge | Not implemented |
+
+The bundled daemon uses Bleak for BLE transport. The standalone driver entry
+above refers to a separate driver implementation.
 
 ## Current interface
 
@@ -24,7 +45,8 @@ The dashboard includes:
 
 ## What currently works
 
-- Start and stop dashboard-owned daemons. Existing daemons and systemd user services remain under their original owner's control. Enable/disable autostart requires an installed user service.
+- Start, stop and restart locally managed daemons. Existing daemons and
+  systemd user services remain under their original owner's control.
 - Invoke the bundled `vrcontroller pair` command.
 - Scan nearby BLE devices with Bleak, show RSSI/service UUID metadata, and flag likely ET-YO324 matches using its documented service UUID/name hints.
 - Explicitly connect to a selected BLE device, subscribe to the documented data characteristic, and display decoded notification snapshots through a local API. This is passive: the app sends no GATT writes or stream-start commands.
@@ -42,17 +64,21 @@ The dashboard includes:
 - The 60-byte decoder is provisional and has not been checked against real controller captures.
 - Structured raw notification fields are shown when packets arrive; physical sensor units and touchpad coordinate packing remain unverified.
 - Calibration stores averaged raw accelerometer/gyroscope reference offsets; it does not alter the upstream daemon's sensor stream.
-- The optional gyro air mouse emits relative pointer events through Linux uinput. It uses raw gyro samples with configurable tuning and calibration offsets. The gamepad page monitors button states and stores preferences without creating a virtual gamepad.
+- The bundled daemon emits optional gyro and keyboard output through Linux
+  uinput, even when both interfaces are closed. The gamepad page stores
+  preferences without creating a virtual gamepad.
 - Gyro pointer output is an early hardware-dependent implementation; raw sensor scale and axis orientation still need physical tuning. Virtual gamepad, live mapping application and SteamVR/OpenXR integration are not implemented.
 - Telemetry history is memory-only and resets when the BLE session reconnects or the dashboard process restarts.
-- No physical-controller end-to-end test has been completed for this repository. Sensor scales, timestamp semantics and touchpad coordinate packing remain unverified.
+- Controller connection and touchpad cursor movement have been verified. Sensor scales, timestamp semantics and touchpad coordinate packing still need validation.
 - The connection status is only a hint derived from the daemon's status page; it is not a direct BLE connection-state API.
 
 See the [full feature programme](docs/FULL-FEATURE-PROGRAMME.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md) for the milestone checklist and [ET-YO324 protocol notes](docs/ET-YO324-PROTOCOL-NOTES.md) for research references and a safe implementation plan.
 
 ## Install on CachyOS
 
-Requirements: Python 3.11+, BlueZ (`bluetoothctl`), and the dependencies in `requirements.txt`. The BLE daemon is included; a separate checkout is not required. A systemd user service is optional.
+Requirements: Python 3.11+, GTK4, PyGObject, system Python evdev, BlueZ
+(`bluetoothctl`), and the dependencies in `requirements.txt`. A systemd
+user service is optional.
 
 The installer creates an isolated virtual environment under `~/.local/share/gearvr-control-center/.venv`; it does not install Python packages into the system interpreter.
 
@@ -62,15 +88,91 @@ cd gearvr-control-center
 ./install-cachyos.sh
 ```
 
-Or run from the project directory:
+Run the native window from the project directory
+
+```bash
+./desktop.sh
+```
+
+The installer also adds a **Gear VR Control Center** desktop entry and
+`gearvr-desktop` launcher. `desktop.sh` uses `/usr/bin/python3` for the
+system GTK bindings. Set `GEARVR_GTK_PYTHON` to another interpreter with
+PyGObject, GTK4 and evdev if needed.
+
+The browser dashboard remains available as a fallback
 
 ```bash
 ./launch.sh
 ```
 
-The dashboard opens at `http://127.0.0.1:8766`; the daemon status endpoint is at `http://127.0.0.1:8765`. The dashboard starts a supervised daemon when none is already running. A user systemd manager is used for a uniquely named transient service when available. Otherwise the dashboard uses a local supervisor. Closing the dashboard stops its own daemon and releases its virtual inputs. An existing external daemon or named service stays running and must be controlled by its owner.
+The browser dashboard opens at `http://127.0.0.1:8766`; the daemon status
+endpoint is at `http://127.0.0.1:8765`. Both interfaces use explicit Start,
+Stop and Restart controls. Closing either interface leaves the daemon and
+its virtual inputs running. Reopening reconnects to the existing daemon.
+Unexpected exits are reported and can be started again explicitly.
+Externally started daemons and named systemd services remain under their
+original owner's control. See [desktop architecture and measurements](docs/DESKTOP.md).
 
-The dashboard stays available after a daemon crash. It retries dashboard-owned processes up to three times with increasing delays, then reports failure in the overview. Use Start daemon to retry manually. External status failures are reported without restarting or stopping the external process. The dashboard binds to localhost only.
+The desktop sidebar includes searchable settings and **Diagnostics** pages
+with live input checks, raw sensor readouts, offline self-tests and a
+copyable test report.
+
+## Customising input
+
+- **Input mappings** contains daemon touchpad sensitivity, cursor acceleration,
+  smoothing, X/Y inversion, scrolling, button actions and feature toggles.
+  Use evdev names such as `BTN_LEFT`, `KEY_ENTER` or
+  `KEY_LEFTCTRL+KEY_C`. Use `none` to disable a button action.
+- **Air mouse** contains the separate gyro enable switch, sensitivity,
+  per-axis gain, axis selection, inversion, smoothing, deadzone, response
+  curve and speed limit. Keep the controller still during calibration.
+- **Input mappings** also contains the optional virtual keyboard controls.
+  Dashboard keyboard and gyro output are disabled by default.
+
+Daemon input settings are saved to `$XDG_CONFIG_HOME/vrcontroller/config.toml`
+or `~/.config/vrcontroller/config.toml` when XDG_CONFIG_HOME is unset.
+Restart the daemon to apply them. Restart externally managed services through
+their owner. Dashboard air-mouse and keyboard settings are saved separately
+under `~/.config/gearvr-control-center/` and apply to the dashboard's virtual
+outputs. The TOML editor remains available for direct configuration.
+
+### Gyro calibration and tuning
+
+Enable **Air mouse** only when a second virtual pointer is wanted. The dashboard
+needs access to `/dev/uinput`. Touchpad and button handling in the daemon remain
+independent of gyro motion.
+
+Place the controller motionless on a stable surface and select **Calibrate
+gyro**. The five-second capture rejects insufficient samples, large resting
+rates and excessive variation. The saved median gyro offsets are subtracted
+from subsequent readings. Recalibrate if resting drift changes. These checks
+are conservative raw-count heuristics and cannot detect every slow movement.
+
+Start with the default sensitivity and linear response. Increase master or
+per-axis sensitivity for more movement, lower smoothing for faster response,
+and increase the raw-count deadzone if the pointer drifts. A response curve
+above 1 reduces low-rate motion. The speed limit caps combined pointer speed.
+Select the raw axis for each screen direction and use the inversion switches
+if the direction is reversed. Rotate one direction at a time while watching
+the raw channels to identify the appropriate axes.
+
+The controller frame is described as X right, Y forward and Z out of the
+touchpad face by the [gearvr-controller documentation](https://docs.rs/gearvr-controller/latest/gearvr_controller/#axes).
+Its [published nominal gyro scale](https://docs.rs/gearvr-controller/0.1.2/gearvr_controller/protocol/constant.GYRO_SCALE.html)
+is approximately 0.001222 rad/s per count. This project uses that nominal
+scale and a configurable pointer gain. The actual scale, signs and comfortable
+axis mapping on your controller still need physical verification.
+
+Motion is integrated using each sample's wrapping controller timestamp,
+nominally 1 MHz. The local status stream delivers intermediate samples as well
+as the latest packet. Duplicate and out-of-order samples are ignored, and
+gaps over 12 ms or extreme rates reset the filter instead of replaying a
+jump. A stalled status client skips old packets. Disconnect and shutdown
+clear gyro state and release virtual inputs.
+
+Touchpad scrolling uses the configured modifier while sliding. Disabling
+button actions still allows the modifier to activate scrolling. Disabling
+the touchpad also disables scrolling.
 
 ## Tests
 

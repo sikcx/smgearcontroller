@@ -25,6 +25,10 @@ def main():
         if os.getppid() != parent:
             os._exit(1)
 
+    if len(sys.argv) < 2:
+        print("Supervisor requires a daemon command.", file=sys.stderr, flush=True)
+        return 2
+    print("Supervisor starting daemon.", flush=True)
     child = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL,
                              preexec_fn=bind_to_parent)
     try:
@@ -40,6 +44,7 @@ def main():
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
+    print(f"Daemon exited with status {child.returncode}.", flush=True)
     return child.returncode if child.returncode is not None and child.returncode >= 0 else 1
 
 

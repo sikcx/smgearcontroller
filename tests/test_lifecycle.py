@@ -18,6 +18,7 @@ class OutputCleanupTests(unittest.TestCase):
                             keyboard_previous_buttons=set(), keyboard_suspended=False,
                             gyro_active_buttons=set()), \
              patch.object(server, 'read_json', return_value=settings), \
+             patch.object(server, 'read_cached_json', side_effect=lambda path, default: settings if path == server.SETTINGS else {}), \
              patch('evdev.UInput', side_effect=[keyboard,mouse]):
             try:
                 server._keyboard_output_update(snapshot)
@@ -71,6 +72,46 @@ class OutputCleanupTests(unittest.TestCase):
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_startup_failure_reports_current_supervisor_output(self):
+        import sys
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.multiple(server, daemon_owner='none', daemon_process=None, daemon_unit=None,
+                            DAEMON_LOG=Path(directory)/'daemon.log'), \
+             patch.object(server,'existing_service_active',return_value=False), \
+             patch.object(server,'daemon_status_available',return_value=False), \
+             patch.object(server,'daemon_lock_held',return_value=False), \
+             patch.object(server,'run',return_value={'ok':False}), \
+             patch.object(server,'daemon_target',return_value=(
+                 [sys.executable,'-c',"import sys; print('simulated failure',flush=True); sys.exit(7)"],None)):
+            result=server.control_daemon('start')
+            self.assertFalse(result['ok'])
+            self.assertIn('status 7',result['stderr'])
+            self.assertIn('simulated failure',result['stderr'])
+            self.assertEqual(server.supervision['state'],'failed')
+
+    def test_failed_systemd_launch_falls_back_to_local_supervisor(self):
+        import tempfile
+        from pathlib import Path
+        first,second=Mock(pid=123),Mock(pid=456)
+        first.poll.return_value=1
+        second.poll.return_value=None
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.multiple(server,daemon_owner='none',daemon_process=None,daemon_unit=None,
+                            DAEMON_LOG=Path(directory)/'daemon.log'), \
+             patch.object(server,'existing_service_active',return_value=False), \
+             patch.object(server,'daemon_status_available',return_value=False), \
+             patch.object(server,'daemon_lock_held',return_value=False), \
+             patch.object(server,'daemon_target',return_value=(['fake'],None)), \
+             patch.object(server,'run',return_value={'ok':True}), \
+             patch.object(server.shutil,'which',return_value='/usr/bin/systemd-run'), \
+             patch.object(server.subprocess,'Popen',side_effect=[first,second]) as spawn, \
+             patch.object(server,'wait_for_daemon_ready',side_effect=[False,True]):
+            self.assertTrue(server.start_daemon()['ok'])
+            self.assertEqual(spawn.call_count,2)
+            self.assertIsNone(server.daemon_unit)
+
     def test_status_reports_ownership_and_recovery(self):
         health=dict(server.supervision,state='recovering',restart_attempts=2,
                     next_retry=15,last_error='Process exited')
@@ -188,6 +229,7 @@ os._exit(0)
              patch.object(server, 'daemon_status_available', return_value=False), \
              patch.object(server, 'daemon_lock_held', return_value=False), \
              patch.object(server, 'daemon_target', return_value=(['fake'], None)), \
+             patch.object(server, 'wait_for_daemon_ready', return_value=True), \
              patch.object(server, 'run', return_value={'ok':False}), \
              patch.object(server.subprocess, 'Popen', return_value=process) as spawn, \
              patch.object(server.time, 'sleep'):
@@ -206,6 +248,7 @@ os._exit(0)
              patch.object(server, 'daemon_status_available', return_value=False), \
              patch.object(server, 'daemon_lock_held', return_value=False), \
              patch.object(server, 'daemon_target', return_value=(['fake'], None)), \
+             patch.object(server, 'wait_for_daemon_ready', return_value=True), \
              patch.object(server, 'run', return_value={'ok':True}) as run, \
              patch.object(server.shutil, 'which', return_value='/usr/bin/systemd-run'), \
              patch.object(server.subprocess, 'Popen', return_value=process) as spawn, \

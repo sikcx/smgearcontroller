@@ -12,6 +12,8 @@ from evdev import UInput, ecodes
 from . import bluez, protocol
 from .config import Config
 from .mapper import Mapper
+from .desktop_output import DesktopOutput
+from .input_diagnostics import InputDiagnostics
 
 log = logging.getLogger("vrcontroller")
 
@@ -70,11 +72,16 @@ class Daemon:
         self.state = "starting"
         self.battery: Optional[int] = None
         self.packet_times: deque[float] = deque(maxlen=200)
+        self.motion_packets = deque(maxlen=16)
+        self.motion_sequence = 0
+        self.telemetry_event = asyncio.Event()
         self.last_packet_monotonic: Optional[float] = None
         self.recent_events: deque[tuple[float, str, int]] = deque(maxlen=40)
         self._debug_packet_samples = 0
         self._last_debug_packet_at: Optional[float] = None
         self._vr_mode_ack = asyncio.Event()
+        self.desktop_output = DesktopOutput()
+        self.input_diagnostics = InputDiagnostics()
 
     def emit(self, events):
         now = time.time()
@@ -83,6 +90,15 @@ class Daemon:
             if etype != ecodes.EV_SYN:
                 self.recent_events.append((now, event_name(etype, code), value))
         self.events += len(events)
+
+    def motion_since(self, sequence):
+        """Return IMU samples not yet delivered to a local status client."""
+        # A stalled client must not replay a burst of old pointer movement.
+        if sequence is None or sequence > self.motion_sequence or self.motion_sequence - sequence > 4:
+            packets = (samples for _, samples in list(self.motion_packets)[-1:])
+        else:
+            packets = (samples for seq, samples in self.motion_packets if seq > sequence)
+        return self.motion_sequence, [sample for samples in packets for sample in samples]
 
     def snapshot(self) -> dict:
         """Current state for the status page."""
@@ -94,6 +110,7 @@ class Daemon:
             "address": self.address,
             "battery": self.battery,
             "rate": rate,
+            "desktop_output": self.desktop_output.status(),
             "packet": None if p is None else {
                 "touch": p.touch,
                 "buttons": sorted(p.buttons),
@@ -134,7 +151,16 @@ class Daemon:
         self.last_packet_monotonic = packet_at
         self.raw = bytes(data)
         self.last = protocol.decode(self.raw)
+        self.input_diagnostics.feed(self.last)
+        self.motion_sequence += 1
+        self.motion_packets.append((self.motion_sequence, [
+            {"t": sample.timestamp, "gyro": sample.gyro} for sample in self.last.imu
+        ]))
+        event = self.telemetry_event
+        self.telemetry_event = asyncio.Event()
+        event.set()
         self.emit(self.mapper.feed(self.last))
+        self.desktop_output.feed(self.last)
 
     async def report(self, interval: float = 5.0) -> None:
         while True:
@@ -242,8 +268,11 @@ class Daemon:
                     self.state = f"not connected ({type(ex).__name__}: {ex})"
                 finally:
                     self.emit(self.mapper.release_all())
+                    self.desktop_output.release()
+                    self.input_diagnostics.disconnect()
                 await asyncio.sleep(RETRY_DELAY)
         finally:
             reporter.cancel()
             self.emit(self.mapper.release_all())
+            self.desktop_output.release()
             self.ui.close()

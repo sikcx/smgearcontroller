@@ -4,13 +4,31 @@ Target hardware: Samsung Gear VR Controller ET-YO324 / SM-R324 on CachyOS.
 
 This document is the implementation checklist for the expanded control centre. A feature is **not implemented** merely because it appears here or in the UI. Hardware-dependent features must be validated against real controller packets before being marked complete.
 
+## Feature status
+
+| Feature | Status |
+|---|---|
+| Dashboard and daemon communication | Verified working |
+| BLE controller connection | Verified working |
+| Touchpad desktop cursor | Verified working |
+| Physical buttons | Supported |
+| ET-YO324 live telemetry and sensor values | Needs validation |
+| Gyro air mouse | Basic movement works; responsiveness and smoothness need reworking |
+| Standalone BLE driver | Not implemented |
+| Virtual gamepad | Not implemented |
+| VR runtime bridge | Not implemented |
+
+The bundled daemon uses Bleak for BLE transport. The standalone driver
+milestone refers to a separate driver implementation.
+
 ## Existing functionality
 
 - [x] Localhost-only dashboard and upstream daemon status bridge.
 - [x] Bluetooth discovery and upstream pairing command.
 - [x] Live upstream SSE telemetry mirror and bounded packet history.
-- [x] Raw sensor, touchpad and physical-button displays.
-- [x] Gyro uinput air-mouse prototype with sensitivity, smoothing, deadzone, inversion and bias calibration.
+- [x] Raw sensor, touchpad and physical-button displays in the dashboard.
+- [ ] Validate ET-YO324 live telemetry and sensor values on hardware.
+- [ ] Validate timestamped gyro air-mouse responsiveness and smoothness on hardware.
 - [x] Calibration capture and saved median reference offsets.
 - [x] JSON/CSV telemetry export and settings/profile backup.
 - [x] Diagnostics, daemon config editor and local preference profiles.
@@ -18,16 +36,16 @@ This document is the implementation checklist for the expanded control centre. A
 
 ## Motion and air-mouse suite
 
-- [ ] Independent horizontal and vertical sensitivity.
-- [ ] Configurable acceleration response curves (linear, gentle, exponential and custom).
-- [ ] Adjustable maximum pointer speed and angular-rate clamp.
-- [ ] Stationary bias estimator with confidence/stability gate; never silently recalibrate while moving.
+- [x] Independent horizontal and vertical sensitivity.
+- [x] Configurable response-curve exponent.
+- [x] Adjustable maximum pointer speed and angular-rate rejection.
+- [x] Explicit stationary bias capture with a raw-count stability gate.
 - [ ] Drift monitor showing raw rate, estimated bias, corrected rate and noise floor.
 - [ ] One-click recenter and explicit calibration countdown.
 - [ ] Calibration quality score, sample count, variance and save/redo feedback.
 - [ ] Deadzone modes: fixed, adaptive noise-floor and disabled.
-- [ ] Separate smoothing and response controls with a low-latency preset.
-- [ ] Axis mapping, inversion and yaw/pitch/roll selection after hardware-axis verification.
+- [ ] Low-latency preset for the separate smoothing and response controls.
+- [ ] Verify axis mapping and inversion on physical hardware. Raw-axis selection is available.
 - [ ] Optional pointer acceleration toggle and per-profile tuning.
 - [ ] Mouse button mapping and click/hold actions, with a clear emergency disable.
 - [ ] Motion pause toggle and global hotkey, where desktop permissions allow it.
@@ -129,7 +147,7 @@ This document is the implementation checklist for the expanded control centre. A
 
 1. Stabilise gyro drift: validate timestamp handling, raw bias, calibration quality, adaptive noise floor and emergency disable.
 2. Complete motion controls: independent axes, curves, speed limits, presets and live diagnostics.
-3. Implement real button/touchpad mapping through a single managed uinput layer.
+3. Refine button and touchpad mappings. Desktop cursor movement and physical-button support are available.
 4. Implement opt-in virtual gamepad and verify Steam/SDL compatibility.
 5. Improve Bluetooth lifecycle and daemon recovery without opening a second BLE connection.
 6. Add tray, hotkeys and per-application profiles.

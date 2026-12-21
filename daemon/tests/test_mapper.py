@@ -185,3 +185,23 @@ def test_shared_key_handoff_and_disconnect():
     assert keys(m.feed(pkt(None, "click"))) == []
     assert keys(m.release_all()) == [(e.KEY_A, 0)]
     assert keys(m.release_all()) == []
+
+
+def test_feature_switches_and_inversion():
+    m = Mapper(cfg({"features": {"touchpad": False, "buttons": False}}))
+    assert run(m, [pkt((100, 100), "trigger"), pkt((110, 110))]) == []
+    m = Mapper(cfg({"pointer": {"invert_x": True, "invert_y": True}}))
+    events = run(m, [pkt((100, 100)), pkt((104, 102))])
+    assert rel(events, e.REL_X) == -10
+    assert rel(events, e.REL_Y) == -5
+
+
+def test_scroll_modifier_can_work_without_button_actions():
+    m = Mapper(cfg({"features": {"buttons": False}}))
+    events = run(m, [pkt((100, 100), "back"), pkt((100, 120), "back"), pkt()])
+    assert keys(events) == []
+    assert rel(events, e.REL_WHEEL_HI_RES) != 0
+    m = Mapper(cfg({"features": {"scroll": False}}))
+    events = run(m, [pkt((100, 100), "back"), pkt((100, 120), "back"), pkt()])
+    assert keys(events) == [(e.KEY_BACK, 1), (e.KEY_BACK, 0)]
+    assert rel(events, e.REL_WHEEL_HI_RES) == 0

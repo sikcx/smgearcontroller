@@ -1,0 +1,448 @@
+"""GTK4 control center. The window never owns the controller daemon."""
+import os
+import sys
+import threading
+
+try:
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk, Gio, GLib, GObject, Gtk
+except (ImportError, ValueError) as exc:
+    print(f"GTK4/PyGObject is required: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+from .desktop_client import (AIR_DEFAULTS, DAEMON_CONFIG, DesktopClient, input_config,
+                             load_air, save_air)
+from .tray import TrayItem
+from .feature_tests import BUTTONS, LiveTest, live_available, run_self_tests
+from .desktop_navigation import Navigation
+
+
+class ControlWindow(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Gear VR Control Center")
+        self.set_default_size(960, 700)
+        if app.style_provider is None:
+            app.style_provider = Gtk.CssProvider()
+            app.style_provider.load_from_data(b"""
+                .settings-row { padding: 10px 12px; background-color: rgba(128,128,128,0.09);
+                                border-radius: 8px; }
+                .settings-row entry { min-width: 150px; }
+                .settings-row spinbutton { min-width: 110px; }
+            """)
+            Gtk.StyleContext.add_provider_for_display(self.get_display(), app.style_provider,
+                                                      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.app = app
+        self.pending_lock = threading.Lock()
+        self.pending_frame = None
+        self.frame_scheduled = False
+        self.closing = False
+        self.last_frame = None
+        self.live_test = None
+        self.client = DesktopClient(self.queue_frame, self.queue_error)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        outer.set_margin_top(16)
+        outer.set_margin_bottom(16)
+        outer.set_margin_start(16)
+        outer.set_margin_end(16)
+        self.set_child(outer)
+        title = Gtk.Label(label="Gear VR Control Center", xalign=0)
+        title.add_css_class("title-1")
+        outer.append(title)
+        subtitle = Gtk.Label(label="Controller settings and diagnostics", xalign=0)
+        subtitle.add_css_class("dim-label")
+        outer.append(subtitle)
+        self.notice = Gtk.Label(label="Checking daemon status…", xalign=0, wrap=True)
+        outer.append(self.notice)
+        controls = Gtk.Box(spacing=8)
+        outer.append(controls)
+        for action in ("start", "stop", "restart"):
+            button = Gtk.Button(label=action.title())
+            button.connect("clicked", lambda _b, a=action: self.control(a))
+            controls.append(button)
+        self.action_label = Gtk.Label(xalign=0, wrap=True)
+        outer.append(self.action_label)
+
+        self.tabs = Navigation()
+        self.tabs.set_vexpand(True)
+        outer.append(self.tabs)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.tabs.key_pressed)
+        self.add_controller(keys)
+        self.telemetry = Gtk.Label(label="Waiting for controller telemetry.", xalign=0,
+                                   yalign=0, wrap=True, selectable=True)
+        self.telemetry.set_margin_top(12)
+        self.telemetry.set_margin_start(12)
+        page, box = self.page()
+        box.append(self.telemetry)
+        self.tabs.add_page(page, "Controller", "Live telemetry", "status sensors accelerometer gyro battery")
+        self.make_air_page()
+        self.make_input_page()
+        self.make_testing_page()
+        self.connect("close-request", self.close_requested)
+        self.client.start()
+
+    def make_testing_page(self):
+        page, box = self.page()
+        self.test_page = self.tabs.add_page(page, "Diagnostics", "Live input test",
+                                            "test buttons touchpad gyro scope report telemetry")
+        self.tabs.on_change = self.test_page_selected
+        box.append(Gtk.Label(label="Feature testing", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Tests do not emit input. Existing enabled mappings remain active. "
+                                  "Press each button, slowly swipe the pad and rotate the controller.",
+                              xalign=0, wrap=True))
+        controls = Gtk.Box(spacing=8)
+        box.append(controls)
+        self.test_start = Gtk.Button(label="Start live test")
+        self.test_start.connect("clicked", self.start_test)
+        controls.append(self.test_start)
+        self.test_stop = Gtk.Button(label="Stop test")
+        self.test_stop.connect("clicked", self.stop_test)
+        controls.append(self.test_stop)
+        self.test_copy = Gtk.Button(label="Copy report")
+        self.test_copy.connect("clicked", self.copy_test_report)
+        controls.append(self.test_copy)
+        self.test_start.set_sensitive(False)
+        self.test_stop.set_sensitive(False)
+        self.test_copy.set_sensitive(False)
+        self.test_summary = Gtk.Label(label="Connect a controller to begin.", xalign=0, wrap=True)
+        box.append(self.test_summary)
+        self.test_checks = {}
+        for key, label in (("stream", "Telemetry stream"), ("buttons", "All six buttons"),
+                           ("touchpad", "Touchpad sweep"), ("gyro", "Gyro variation")):
+            self.test_checks[key] = self.row(box, label, Gtk.Label(label="Pending", xalign=1))
+        self.button_readout = Gtk.Label(label="Buttons: —", xalign=0, wrap=True)
+        box.append(self.button_readout)
+        self.scope = {}
+        for key, label in (("touch_x", "Touch X"), ("touch_y", "Touch Y"),
+                           ("gyro_x", "Gyro X"), ("gyro_y", "Gyro Y"), ("gyro_z", "Gyro Z")):
+            bar = Gtk.ProgressBar(show_text=True)
+            self.scope[key] = self.row(box, label, bar)
+        offline_page, box = self.page()
+        self.tabs.add_page(offline_page, "Diagnostics", "Offline self-tests",
+                           "test configuration validation gyro synthetic")
+        box.append(Gtk.Label(label="Check local gyro calculations and settings validation.",
+                             xalign=0, wrap=True))
+        offline = Gtk.Button(label="Run offline self-tests")
+        offline.connect("clicked", self.self_test)
+        box.append(offline)
+        self.offline_results = Gtk.Label(label="Offline checks do not access the controller or emit input.",
+                                         xalign=0, wrap=True, selectable=True)
+        box.append(self.offline_results)
+
+    def test_page_selected(self, number):
+        if number == self.test_page:
+            self.refresh_testing()
+
+    def start_test(self, _button):
+        try:
+            self.live_test = LiveTest(self.last_frame or {})
+            self.action_label.set_text("Live test started.")
+        except ValueError as exc:
+            self.action_label.set_text(str(exc))
+        self.refresh_testing()
+
+    def stop_test(self, _button):
+        if self.live_test:
+            self.live_test.stop()
+        self.refresh_testing()
+
+    def copy_test_report(self, _button):
+        if self.live_test:
+            value = GObject.Value(str, self.live_test.report_text())
+            provider = Gdk.ContentProvider.new_for_value(value)
+            clipboard = self.get_display().get_clipboard()
+            self.action_label.set_text("Report copied." if clipboard.set_content(provider)
+                                       else "Could not copy report.")
+
+    def self_test(self, _button):
+        results = run_self_tests()
+        self.offline_results.set_text("\n".join(
+            f"{'PASS' if passed else 'FAIL'} · {name}" for name, passed in results.items()))
+
+    def refresh_testing(self):
+        frame = self.last_frame or {}
+        available = live_available(frame)
+        active = self.live_test is not None and self.live_test.ended is None
+        self.test_start.set_sensitive(available and not active)
+        self.test_stop.set_sensitive(active)
+        self.test_copy.set_sensitive(self.live_test is not None)
+        if self.live_test:
+            report = self.live_test.report()
+            state = ("Interrupted" if report["interrupted"] else
+                     "Running" if active else "Finished")
+            self.test_summary.set_text(f"{state} · {report['seconds']} s · "
+                                       f"{report['packets']} packets · {report['samples']} samples")
+            for key, passed in report["checks"].items():
+                self.test_checks[key].set_text("PASS" if passed else "Pending" if active else "Incomplete")
+            self.button_readout.set_text("Press counts: " + " · ".join(
+                f"{key} {report['button_presses'][key]}" for key in BUTTONS))
+        elif not available:
+            self.test_summary.set_text("Connect the bundled daemon to enable live tests.")
+        else:
+            self.test_summary.set_text("Ready for a live test.")
+        touch = frame.get("touch")
+        gyro = ((frame.get("imu") or [{}])[-1]).get("gyro")
+        for key, value, low, high in (
+                ("touch_x", touch[0] if touch else None, 0, 1023),
+                ("touch_y", touch[1] if touch else None, 0, 1023),
+                *[(f"gyro_{axis}", gyro[i] if gyro else None, -2500, 2500)
+                  for i, axis in enumerate("xyz")]):
+            bar = self.scope[key]
+            bar.set_fraction(max(0., min(1., (value - low) / (high - low))) if value is not None else 0)
+            bar.set_text(str(value) if value is not None else "—")
+
+    @staticmethod
+    def page():
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_child(box)
+        return scroll, box
+
+    @staticmethod
+    def row(box, label, widget):
+        line = Gtk.Box(spacing=12)
+        line.add_css_class("settings-row")
+        text = Gtk.Label(label=label, xalign=0)
+        text.set_hexpand(True)
+        line.append(text)
+        line.append(widget)
+        box.append(line)
+        return widget
+
+    @staticmethod
+    def spin(low, high, step, value):
+        widget = Gtk.SpinButton.new_with_range(low, high, step)
+        widget.set_value(value)
+        widget.set_digits(2)
+        return widget
+
+    @staticmethod
+    def combo(values, value):
+        widget = Gtk.DropDown.new_from_strings([item.upper() if len(item) == 1 else item for item in values])
+        widget.values = tuple(values)
+        widget.set_selected(widget.values.index(value) if value in widget.values else 0)
+        return widget
+
+    def make_air_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Air mouse", "Sensitivity", "gyro motion speed smoothing deadzone acceleration")
+        try:
+            config = load_air()
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Air-mouse config error: {exc}")
+            config = dict(AIR_DEFAULTS)
+        self.air_widgets = {}
+        self.air_widgets["enabled"] = self.row(box, "Enable gyro mouse", Gtk.CheckButton())
+        self.air_widgets["enabled"].set_active(config["enabled"])
+        for key, label, low, high, step in (
+                ("sensitivity", "Master sensitivity", .05, 10, .05),
+                ("x_sensitivity", "Horizontal sensitivity", .05, 10, .05),
+                ("y_sensitivity", "Vertical sensitivity", .05, 10, .05),
+                ("smoothing", "Smoothing", 0, .95, .05),
+                ("deadzone", "Deadzone (raw counts)", 0, 80, 1),
+                ("response_curve", "Response curve", .5, 2.5, .05),
+                ("max_speed", "Maximum speed (px/s)", 100, 6000, 50)):
+            self.air_widgets[key] = self.row(box, label, self.spin(low, high, step, config[key]))
+        axes_page, axes_box = self.page()
+        self.tabs.add_page(axes_page, "Air mouse", "Axes & calibration", "gyro invert horizontal vertical bias")
+        for key, label in (("horizontal_axis", "Horizontal raw axis"), ("vertical_axis", "Vertical raw axis")):
+            self.air_widgets[key] = self.row(axes_box, label, self.combo(("x", "y", "z"), config[key]))
+        for key in ("invert_x", "invert_y"):
+            self.air_widgets[key] = self.row(axes_box, "Invert " + key[-1].upper(), Gtk.CheckButton())
+            self.air_widgets[key].set_active(config[key])
+        save = Gtk.Button(label="Save air-mouse settings")
+        save.connect("clicked", self.save_air)
+        box.append(save)
+        axes_save = Gtk.Button(label="Save air-mouse settings")
+        axes_save.connect("clicked", self.save_air)
+        axes_box.append(axes_save)
+        calibrate = Gtk.Button(label="Calibrate gyro · hold controller still for 5 seconds")
+        calibrate.connect("clicked", self.calibrate)
+        axes_box.append(calibrate)
+
+    def make_input_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Input controls", "Touchpad", "pointer mouse speed acceleration smoothing invert")
+        self.input_widgets = {}
+        try:
+            config = input_config.read_settings(DAEMON_CONFIG)
+        except (OSError, ValueError) as exc:
+            self.action_label.set_text(f"Config error: {exc}")
+            return
+        for key, label, low, high, step in (
+                ("speed", "Touchpad speed", .05, 10, .05),
+                ("acceleration", "Touchpad acceleration", 1, 3, .05),
+                ("smoothing", "Touchpad smoothing", 0, .95, .05)):
+            self.input_widgets[("pointer", key)] = self.row(box, label, self.spin(low, high, step, config["pointer"][key]))
+        scroll_page, scroll_box = self.page()
+        self.tabs.add_page(scroll_page, "Input controls", "Scrolling", "scroll wheel natural modifier")
+        buttons_page, buttons_box = self.page()
+        self.tabs.add_page(buttons_page, "Input controls", "Button mapping", "trigger click home back volume keyboard keys")
+        for section, keys in (("pointer", ("invert_x", "invert_y")),
+                              ("features", ("touchpad", "buttons", "scroll")),
+                              ("scroll", ("natural",))):
+            for key in keys:
+                widget = Gtk.CheckButton()
+                widget.set_active(config[section][key])
+                target = scroll_box if section == "scroll" or key == "scroll" else buttons_box if key == "buttons" else box
+                self.input_widgets[(section, key)] = self.row(target, section.title() + " · " + key, widget)
+        self.input_widgets[("scroll", "speed")] = self.row(
+            scroll_box, "Scroll speed", self.spin(.05, 10, .05, config["scroll"]["speed"]))
+        self.input_widgets[("scroll", "modifier")] = self.row(
+            scroll_box, "Scroll modifier", self.combo(("trigger", "click", "home", "back", "vol_up", "vol_down"),
+                                              config["scroll"]["modifier"]))
+        for key, value in config["buttons"].items():
+            entry = Gtk.Entry()
+            entry.set_text(value)
+            entry.set_tooltip_text("Evdev key names joined by +, or none")
+            self.input_widgets[("buttons", key)] = self.row(buttons_box, "Button · " + key, entry)
+        for target in (box, scroll_box, buttons_box):
+            save = Gtk.Button(label="Save input settings")
+            save.connect("clicked", self.save_input)
+            target.append(save)
+            target.append(Gtk.Label(label="Restart the daemon to apply input changes.", xalign=0, wrap=True))
+
+    def save_air(self, _button):
+        values = {}
+        for key, widget in self.air_widgets.items():
+            if isinstance(widget, Gtk.CheckButton):
+                values[key] = widget.get_active()
+            elif isinstance(widget, Gtk.SpinButton):
+                values[key] = widget.get_value()
+            else:
+                values[key] = widget.values[widget.get_selected()]
+        try:
+            save_air(values)
+            self.action_label.set_text("Air-mouse settings saved.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Save failed: {exc}")
+
+    def save_input(self, _button):
+        changes = {}
+        for (section, key), widget in self.input_widgets.items():
+            if isinstance(widget, Gtk.CheckButton):
+                value = widget.get_active()
+            elif isinstance(widget, Gtk.SpinButton):
+                value = widget.get_value()
+            elif isinstance(widget, Gtk.DropDown):
+                value = widget.values[widget.get_selected()]
+            else:
+                value = widget.get_text()
+            changes.setdefault(section, {})[key] = value
+        try:
+            input_config.update_settings(DAEMON_CONFIG, changes)
+            self.action_label.set_text("Input settings saved. Restart the daemon to apply them.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Save failed: {exc}")
+
+    def control(self, action):
+        self.action_label.set_text(action.title() + " requested…")
+        self.client.action(action, lambda result: GLib.idle_add(self.show_result, result))
+
+    def calibrate(self, _button):
+        self.action_label.set_text("Hold the controller still for 5 seconds…")
+        self.client.calibrate(lambda result: GLib.idle_add(self.show_result, result))
+
+    def show_result(self, result):
+        if not self.closing:
+            self.action_label.set_text(result.get("message", "Unknown result"))
+        return False
+
+    def queue_frame(self, frame):
+        with self.pending_lock:
+            self.pending_frame = frame
+            if self.frame_scheduled:
+                return
+            self.frame_scheduled = True
+        GLib.idle_add(self.render_frame)
+
+    def queue_error(self, error):
+        GLib.idle_add(self.show_error, error)
+
+    def show_error(self, error):
+        if not self.closing:
+            self.notice.set_text("Daemon unavailable · " + error)
+            self.telemetry.set_text("Waiting for controller telemetry.")
+            self.last_frame = None
+            if self.live_test:
+                self.live_test.update({"state": "unavailable"})
+            if self.tabs.get_current_page() == self.test_page:
+                self.refresh_testing()
+        return False
+
+    def render_frame(self):
+        with self.pending_lock:
+            frame = self.pending_frame
+            self.frame_scheduled = False
+        if self.closing or not frame:
+            return False
+        self.last_frame = frame
+        if self.live_test and self.live_test.ended is None:
+            self.live_test.update(frame)
+            if not self.live_test.interrupted and all(self.live_test.results()["checks"].values()):
+                self.live_test.stop()
+        if self.tabs.get_current_page() == self.test_page:
+            self.refresh_testing()
+        state = frame.get("state", "unknown")
+        output = frame.get("desktop_output") or {}
+        error = output.get("error") or output.get("keyboard_error") or (output.get("gyro") or {}).get("error")
+        self.notice.set_text(f"Daemon {frame.get('owner', 'unknown')} · Controller {state}"
+                             + (f" · Input output: {error}" if error else ""))
+        imu = (frame.get("imu") or [{}])[-1]
+        text = (f"Address: {frame.get('address') or '—'}\n"
+                f"Packets/s: {frame.get('rate', 0)}\n"
+                f"Buttons: {', '.join(frame.get('buttons') or []) or 'None'}\n"
+                f"Touch: {frame.get('touch') or '—'}\n"
+                f"Accelerometer raw: {imu.get('accel', '—')}\n"
+                f"Gyroscope raw: {imu.get('gyro', '—')}")
+        if self.telemetry.get_text() != text:
+            self.telemetry.set_text(text)
+        return False
+
+    def close_requested(self, _window):
+        self.closing = True
+        self.client.close()
+        return False
+
+
+class ControlApplication(Gtk.Application):
+    def __init__(self):
+        flags = Gio.ApplicationFlags.DEFAULT_FLAGS
+        if os.environ.get("GEARVR_DESKTOP_BENCHMARK") == "1":
+            flags |= Gio.ApplicationFlags.NON_UNIQUE
+        super().__init__(application_id="org.gearvr.ControlCenter",
+                         flags=flags)
+        self.window = None
+        self.tray = None
+        self.style_provider = None
+
+    def do_activate(self):
+        if self.window is None or self.window.closing:
+            self.window = ControlWindow(self)
+            if self.tray is None:
+                self.tray = TrayItem(lambda: self.window.present() if self.window else self.activate())
+        self.window.present()
+
+    def do_shutdown(self):
+        if self.tray is not None:
+            self.tray.close()
+        Gtk.Application.do_shutdown(self)
+
+
+def main():
+    if not Gtk.init_check():
+        print("GTK could not open a display. Run this command in a graphical desktop session.", file=sys.stderr)
+        return 1
+    return ControlApplication().run(sys.argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

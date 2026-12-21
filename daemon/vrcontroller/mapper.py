@@ -44,8 +44,12 @@ class Mapper:
 
     def feed(self, packet: Packet) -> list[Event]:
         events: list[Event] = []
-        self._buttons(packet.buttons, events)
-        self._touch(packet.touch, events)
+        scroll = self.config.touchpad_enabled and self.config.scroll_enabled
+        buttons = packet.buttons if self.config.buttons_enabled else frozenset(
+            name for name in packet.buttons if scroll and name == self.config.scroll_modifier)
+        self._buttons(buttons, events)
+        if self.config.touchpad_enabled:
+            self._touch(packet.touch, events)
         if events and events[-1] != SYN:
             events.append(SYN)
         return events
@@ -61,7 +65,8 @@ class Mapper:
     # -- buttons ---------------------------------------------------------
 
     def _buttons(self, pressed: frozenset[str], events: list[Event]) -> None:
-        modifier = self.config.scroll_modifier
+        modifier = (self.config.scroll_modifier if self.config.touchpad_enabled
+                    and self.config.scroll_enabled else None)
         # Keep shared output codes down until their last physical owner lifts.
         old_codes = {code for name in self.buttons if name != modifier
                      for code in self.config.buttons[name]}
@@ -77,7 +82,7 @@ class Mapper:
                                   if code not in old_codes), events)
         for name in sorted(self.buttons - pressed):
             if name == modifier:
-                if self.modifier_held and not self.modifier_slid:
+                if self.config.buttons_enabled and self.modifier_held and not self.modifier_slid:
                     self._tap(self.config.buttons[name], events)
                 self.modifier_held = False
             else:
@@ -135,6 +140,8 @@ class Mapper:
         dist = math.hypot(dx, dy)
         if self.config.pointer_acceleration != 1.0 and dist > ACCEL_REF:
             gain *= (dist / ACCEL_REF) ** (self.config.pointer_acceleration - 1)
+        dx *= -1 if self.config.pointer_invert_x else 1
+        dy *= -1 if self.config.pointer_invert_y else 1
         for axis, (code, d) in enumerate(((e.REL_X, dx), (e.REL_Y, dy))):
             value = d * gain + self.pointer_rem[axis]
             whole = int(value)

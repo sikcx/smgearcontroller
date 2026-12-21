@@ -1,3 +1,4 @@
+import ast
 from html.parser import HTMLParser
 from pathlib import Path
 import unittest
@@ -61,7 +62,14 @@ class ProjectSmokeTests(unittest.TestCase):
 
     def test_backend_is_localhost_only(self):
         source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
-        self.assertIn("ThreadingHTTPServer(('127.0.0.1',8766),Handler)", source)
+        tree = ast.parse(source)
+        binds = [node.args[0] for node in ast.walk(tree)
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                 and node.func.id == "ThreadingHTTPServer"]
+        self.assertEqual(len(binds), 1)
+        self.assertIsInstance(binds[0], ast.Tuple)
+        self.assertEqual(ast.literal_eval(binds[0].elts[0]), "127.0.0.1")
+        self.assertIn("os.environ.get('GEARVR_DASHBOARD_PORT','8766')", source)
         self.assertNotIn("Access-Control-Allow-Origin", source)
 
     def test_action_api_uses_fixed_allowlist(self):

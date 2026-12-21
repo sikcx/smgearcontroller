@@ -1,5 +1,6 @@
 """Mapping configuration: defaults in code, optionally overridden by a TOML file."""
 import os
+import math
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,7 +11,9 @@ from .protocol import BUTTON_NAMES
 
 DEFAULTS = {
     "device": {"auto_pair": True},
-    "pointer": {"speed": 1.0, "acceleration": 1.0, "smoothing": 0.5},
+    "pointer": {"speed": 1.0, "acceleration": 1.0, "smoothing": 0.5,
+                "invert_x": False, "invert_y": False},
+    "features": {"touchpad": True, "buttons": True, "scroll": True},
     "scroll": {"speed": 1.0, "natural": False, "modifier": "back"},
     "buttons": {
         "trigger": "BTN_LEFT",
@@ -33,6 +36,11 @@ class Config:
     pointer_speed: float = 1.0
     pointer_acceleration: float = 1.0
     pointer_smoothing: float = 0.5
+    pointer_invert_x: bool = False
+    pointer_invert_y: bool = False
+    touchpad_enabled: bool = True
+    buttons_enabled: bool = True
+    scroll_enabled: bool = True
     scroll_speed: float = 1.0
     scroll_natural: bool = False
     scroll_modifier: str = "back"
@@ -76,6 +84,8 @@ def merge(overrides: dict) -> dict:
             if type(value) is not type(default):
                 raise ConfigError(
                     f"{section}.{key}: expected {type(default).__name__}, got {value!r}")
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ConfigError(f"{section}.{key}: must be finite")
             merged[section][key] = value
     return merged
 
@@ -89,15 +99,24 @@ def build(overrides: dict) -> Config:
     for section in ("pointer", "scroll"):
         if m[section]["speed"] <= 0:
             raise ConfigError(f"{section}.speed must be positive")
+        if m[section]["speed"] > 10:
+            raise ConfigError(f"{section}.speed must be <= 10")
     if not 0 <= m["pointer"]["smoothing"] < 1:
         raise ConfigError("pointer.smoothing must be >= 0.0 and < 1.0")
     if m["pointer"]["acceleration"] < 1:
         raise ConfigError("pointer.acceleration must be >= 1.0")
+    if m["pointer"]["acceleration"] > 3:
+        raise ConfigError("pointer.acceleration must be <= 3.0")
     return Config(
         auto_pair=m["device"]["auto_pair"],
         pointer_speed=m["pointer"]["speed"],
         pointer_acceleration=m["pointer"]["acceleration"],
         pointer_smoothing=m["pointer"]["smoothing"],
+        pointer_invert_x=m["pointer"]["invert_x"],
+        pointer_invert_y=m["pointer"]["invert_y"],
+        touchpad_enabled=m["features"]["touchpad"],
+        buttons_enabled=m["features"]["buttons"],
+        scroll_enabled=m["features"]["scroll"],
         scroll_speed=m["scroll"]["speed"],
         scroll_natural=m["scroll"]["natural"],
         scroll_modifier=modifier,
