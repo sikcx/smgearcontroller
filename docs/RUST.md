@@ -21,6 +21,13 @@ gyro settings, calibration, profiles and live testing. Save settings and restart
 the daemon to apply changes. Configure the controller address under Connection
 or leave it blank for discovery of a named Gear VR device.
 
+**Session monitor** shows packet rate, interval jitter, maximum gaps, button
+states and raw touch/gyro gauges. Timing uses the last 128 notification
+intervals. Long gaps exceed twice the median interval. Copy the session
+summary for troubleshooting. **Settings backup** exports the current draft
+as JSON and validates pasted settings before saving. Reopen the desktop
+after restoring a backup.
+
 The optional web interface runs separately
 
 ```bash

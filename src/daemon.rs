@@ -12,6 +12,7 @@ use gearvr_motion::{
     input::{decode, Mapper, Packet, BUTTONS},
     keyboard::Keyboard,
     runtime,
+    timing::Timing,
 };
 use serde_json::{json, Value};
 use std::{
@@ -39,6 +40,10 @@ fn recorder() -> &'static Mutex<Recorder> {
     static RECORDER: OnceLock<Mutex<Recorder>> = OnceLock::new();
     RECORDER.get_or_init(Default::default)
 }
+fn timing() -> &'static Mutex<Timing> {
+    static TIMING: OnceLock<Mutex<Timing>> = OnceLock::new();
+    TIMING.get_or_init(Default::default)
+}
 async fn recording() -> Json<Value> {
     let r = recorder().lock().unwrap();
     Json(json!({"active":r.active,"limit":600,"packets":r.packets}))
@@ -55,7 +60,9 @@ async fn record_stop() -> Json<Value> {
 }
 
 async fn status(State(state): State<Shared>) -> Json<Value> {
-    Json(state.lock().unwrap().clone())
+    let mut snapshot = state.lock().unwrap().clone();
+    snapshot["timing"] = json!(timing().lock().unwrap().summary());
+    Json(snapshot)
 }
 async fn settings() -> Result<Json<gearvr_motion::input::Config>, (StatusCode, String)> {
     runtime::load()
@@ -169,6 +176,10 @@ fn process(
     started: Instant,
     shared: &Shared,
 ) -> Result<(), AnyError> {
+    timing()
+        .lock()
+        .unwrap()
+        .record(started.elapsed().as_micros() as u64);
     let events = mapper.feed(&packet, cfg);
     if !events.is_empty() {
         output.emit(&events)?;
@@ -324,6 +335,7 @@ async fn run(shared: Shared, mut shutdown: watch::Receiver<bool>) -> Result<(), 
                 let _ = device.disconnect().await;
             }
             state(&shared, "disconnected", result.err().map(|e| e.to_string()));
+            timing().lock().unwrap().reset();
             let mut s = shared.lock().unwrap();
             diagnostics::disconnect(&mut s["diagnostics"]);
             s["packet"] = Value::Null;

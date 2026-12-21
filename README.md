@@ -24,3 +24,4 @@ desktop entry for the current user.
 
 See [Rust setup, migration and testing](docs/RUST.md) for details. Physical
 controller validation and some legacy dashboard features remain outstanding.
+See the [roadmap](docs/ROADMAP.md) for one-controller and SteamVR plans.

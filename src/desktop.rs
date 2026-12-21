@@ -1,7 +1,7 @@
 use gearvr_motion::{
     diagnostics,
     input::{Config, BUTTONS},
-    runtime, Motion, Settings,
+    presets, runtime, Motion, Settings,
 };
 use gtk::prelude::*;
 use gtk4 as gtk;
@@ -164,6 +164,32 @@ fn build(app: &gtk::Application) {
     let live = label("Waiting for controller.");
     live.set_selectable(true);
     telemetry.append(&live);
+    let monitor = add_page(&stack, "Session monitor");
+    monitor.append(&label(
+        "Live packet timing and input activity. Timing uses the last 128 notification intervals.",
+    ));
+    let timing_readout = label("Waiting for telemetry.");
+    monitor.append(&timing_readout);
+    let button_indicators = label("Buttons: —");
+    monitor.append(&button_indicators);
+    let mut bars = Vec::new();
+    for name in ["Touch X", "Touch Y", "Gyro X", "Gyro Y", "Gyro Z"] {
+        let bar = gtk::ProgressBar::new();
+        bar.set_show_text(true);
+        row(&monitor, name, &bar);
+        bars.push(bar);
+    }
+    let copy_session = gtk::Button::with_label("Copy session summary");
+    let session_summary = Rc::new(RefCell::new(Value::Null));
+    let summary = session_summary.clone();
+    copy_session.connect_clicked(move |button| {
+        if !summary.borrow().is_null() {
+            button
+                .clipboard()
+                .set_text(&serde_json::to_string_pretty(&*summary.borrow()).unwrap_or_default());
+        }
+    });
+    monitor.append(&copy_session);
     let air = add_page(&stack, "Air mouse");
     toggle(&air, &draft, "gyro_enabled", "Enable gyro mouse");
     for (key, title, lo, hi, step) in [
@@ -318,7 +344,84 @@ fn build(app: &gtk::Application) {
         "Controller address (blank discovers)",
     );
     save_button(&connection, &draft, &message);
+    let one_hand = add_page(&stack, "One-controller layouts");
+    one_hand.append(&label("Create a saved profile from your current settings. Load it under Profiles, reopen the UI and restart the daemon to apply."));
+    for (name, description) in [
+        (
+            presets::PRESETS[0],
+            "Gyro pointer, click, right click, back and volume.",
+        ),
+        (
+            presets::PRESETS[1],
+            "Next, previous, escape, presentation start and volume.",
+        ),
+        (
+            presets::PRESETS[2],
+            "Play/pause, track navigation, mute and volume.",
+        ),
+    ] {
+        one_hand.append(&label(description));
+        let button = gtk::Button::with_label(&format!("Create {name} profile"));
+        let d = draft.clone();
+        let m = message.clone();
+        button.connect_clicked(move |_| {
+            let result = (|| {
+                if runtime::profiles()?.contains_key(name) {
+                    return Err("Profile already exists. Use a different saved profile or edit it under Profiles.".into());
+                }
+                let cfg = serde_json::from_value::<Config>(d.borrow().clone()).map_err(|e| e.to_string())?;
+                runtime::save_profile(name, &presets::make(name, cfg)?)
+            })();
+            m.set_text(&result.map(|_| format!("Created {name}. Load it under Profiles.")).unwrap_or_else(|e| e));
+        });
+        one_hand.append(&button);
+    }
+    let steamvr = add_page(&stack, "SteamVR");
+    steamvr.append(&label("Launch SteamVR through Steam. Native tracked-controller support is planned and requires an OpenVR driver."));
+    let launch_vr = gtk::Button::with_label("Open SteamVR");
+    let m = message.clone();
+    launch_vr.connect_clicked(move |_| {
+        let result = gtk::gio::AppInfo::launch_default_for_uri(
+            "steam://rungameid/250820",
+            None::<&gtk::gio::AppLaunchContext>,
+        );
+        m.set_text(
+            &result
+                .map(|_| "SteamVR launch requested.".into())
+                .unwrap_or_else(|e| e.to_string()),
+        );
+    });
+    steamvr.append(&launch_vr);
     let profiles = add_page(&stack, "Profiles");
+    let profile_list = label("");
+    let refresh_profiles = gtk::Button::with_label("Refresh saved profiles");
+    let names = profile_list.clone();
+    refresh_profiles.connect_clicked(move |_| {
+        names.set_text(&match runtime::profiles() {
+            Ok(p) if p.is_empty() => "No saved profiles.".into(),
+            Ok(p) => format!(
+                "Saved profiles: {}",
+                p.keys().cloned().collect::<Vec<_>>().join(", ")
+            ),
+            Err(e) => e,
+        });
+    });
+    profile_list.set_text(
+        &runtime::profiles()
+            .map(|p| {
+                if p.is_empty() {
+                    "No saved profiles.".into()
+                } else {
+                    format!(
+                        "Saved profiles: {}",
+                        p.keys().cloned().collect::<Vec<_>>().join(", ")
+                    )
+                }
+            })
+            .unwrap_or_else(|e| e),
+    );
+    profiles.append(&profile_list);
+    profiles.append(&refresh_profiles);
     let profile_name = gtk::Entry::new();
     profile_name.set_placeholder_text(Some("Profile name"));
     profiles.append(&profile_name);
@@ -351,6 +454,40 @@ fn build(app: &gtk::Application) {
         );
     });
     profiles.append(&load_profile);
+    let backup = add_page(&stack, "Settings backup");
+    backup.append(&label(
+        "Copy your current settings as JSON, or paste a backup and validate it before saving.",
+    ));
+    let editor = gtk::TextView::new();
+    editor.set_monospace(true);
+    editor.set_wrap_mode(gtk::WrapMode::WordChar);
+    let buffer = editor.buffer();
+    let editor_scroll = gtk::ScrolledWindow::new();
+    editor_scroll.set_min_content_height(300);
+    editor_scroll.set_child(Some(&editor));
+    backup.append(&editor_scroll);
+    let export_settings = gtk::Button::with_label("Export current settings");
+    let b = buffer.clone();
+    let d = draft.clone();
+    export_settings.connect_clicked(move |_| {
+        b.set_text(&serde_json::to_string_pretty(&*d.borrow()).unwrap_or_default());
+    });
+    backup.append(&export_settings);
+    let import_settings = gtk::Button::with_label("Validate and save pasted settings");
+    let b = buffer.clone();
+    let m = message.clone();
+    import_settings.connect_clicked(move |_| {
+        let text = b.text(&b.start_iter(), &b.end_iter(), false);
+        let result = serde_json::from_str::<Config>(&text)
+            .map_err(|e| e.to_string())
+            .and_then(|c| runtime::save(&c));
+        m.set_text(
+            &result
+                .map(|_| "Backup saved. Reopen the UI and restart the daemon.".into())
+                .unwrap_or_else(|e| e),
+        );
+    });
+    backup.append(&import_settings);
     let testing = add_page(&stack, "Testing");
     let latest = Rc::new(RefCell::new(Value::Null));
     let baseline = Rc::new(RefCell::new(Value::Null));
@@ -443,6 +580,11 @@ fn build(app: &gtk::Application) {
     let pages = [
         ("Controller", "Live telemetry", "status sensor gyro"),
         (
+            "Controller",
+            "Session monitor",
+            "latency rate jitter timing packet gaps buttons touchpad graph",
+        ),
+        (
             "Air mouse",
             "Air mouse",
             "sensitivity smoothing deadzone speed",
@@ -458,6 +600,17 @@ fn build(app: &gtk::Application) {
         ),
         ("Controller", "Connection", "bluetooth address"),
         ("Settings", "Profiles", "save load presets"),
+        (
+            "Input controls",
+            "One-controller layouts",
+            "single one hand preset mouse presentation media",
+        ),
+        ("Controller", "SteamVR", "steam vr openvr launch headset"),
+        (
+            "Settings",
+            "Settings backup",
+            "export import json restore configuration",
+        ),
         ("Diagnostics", "Testing", "test self-test"),
         (
             "Diagnostics",
@@ -543,6 +696,50 @@ fn build(app: &gtk::Application) {
         while let Ok(frame) = frames_rx.try_recv() {
             if let Some(frame) = frame {
                 *latest.borrow_mut() = frame.clone();
+                let timing = &frame["timing"];
+                timing_readout.set_text(&format!(
+                    "{:.1} packets/s · {:.2} ms jitter · {:.2} ms max gap · {} long gaps",
+                    timing["packets_per_second"].as_f64().unwrap_or(0.),
+                    timing["jitter_ms"].as_f64().unwrap_or(0.),
+                    timing["max_interval_ms"].as_f64().unwrap_or(0.),
+                    timing["long_gaps"].as_u64().unwrap_or(0)
+                ));
+                let packet = &frame["packet"];
+                let pressed = packet["buttons"].as_array();
+                button_indicators.set_text(
+                    &BUTTONS
+                        .iter()
+                        .map(|name| {
+                            let down =
+                                pressed.is_some_and(|a| a.iter().any(|v| v.as_str() == Some(name)));
+                            format!("{} {name}", if down { "●" } else { "○" })
+                        })
+                        .collect::<Vec<_>>()
+                        .join("   "),
+                );
+                let touch = packet["touch"].as_array();
+                let imu = packet["imu"].as_array().and_then(|a| a.last());
+                let values = [
+                    touch.and_then(|a| a.first()).and_then(Value::as_f64),
+                    touch.and_then(|a| a.get(1)).and_then(Value::as_f64),
+                    imu.and_then(|s| s["gyro"][0].as_f64()),
+                    imu.and_then(|s| s["gyro"][1].as_f64()),
+                    imu.and_then(|s| s["gyro"][2].as_f64()),
+                ];
+                for (i, bar) in bars.iter().enumerate() {
+                    let (lo, hi) = if i < 2 { (0., 1023.) } else { (-2500., 2500.) };
+                    bar.set_fraction(
+                        values[i].map_or(0., |v| ((v - lo) / (hi - lo)).clamp(0., 1.)),
+                    );
+                    bar.set_text(Some(
+                        &values[i]
+                            .map(|v| format!("{v:.0}"))
+                            .unwrap_or_else(|| "—".into()),
+                    ));
+                }
+                *session_summary.borrow_mut() = serde_json::json!({
+                    "state":frame["state"], "timing":timing, "diagnostics":frame["diagnostics"]
+                });
                 live_start.set_sensitive(frame["state"].as_str() == Some("connected"));
                 if !baseline.borrow().is_null() {
                     let checks = diagnostics::checks(&baseline.borrow(), &frame["diagnostics"]);
@@ -600,6 +797,13 @@ fn build(app: &gtk::Application) {
                 }
             } else {
                 *latest.borrow_mut() = Value::Null;
+                *session_summary.borrow_mut() = Value::Null;
+                timing_readout.set_text("Daemon unavailable.");
+                button_indicators.set_text("Buttons: —");
+                for bar in &bars {
+                    bar.set_fraction(0.);
+                    bar.set_text(Some("—"));
+                }
                 live_start.set_sensitive(false);
                 if !baseline.borrow().is_null() {
                     *baseline.borrow_mut() = Value::Null;

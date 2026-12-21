@@ -1,8 +1,10 @@
-//! Standalone motion-processing experiment. No Bluetooth or input devices are opened.
+//! Shared controller processing, configuration and diagnostics.
 pub mod diagnostics;
 pub mod input;
 pub mod keyboard;
+pub mod presets;
 pub mod runtime;
+pub mod timing;
 const MAX_DT: f64 = 0.012;
 const MAX_RATE: f64 = 2500.0;
 const SCALE: f64 = 0.00122179161;
