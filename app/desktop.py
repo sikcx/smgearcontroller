@@ -31,15 +31,27 @@ class ControlWindow(Gtk.ApplicationWindow):
                                 border-radius: 8px; }
                 .settings-row entry { min-width: 150px; }
                 .settings-row spinbutton { min-width: 110px; }
-                .app-header { padding: 8px 4px 14px 4px; }
-                .app-title { font-size: 22px; font-weight: 800; }
+                .control-root { background-color: alpha(currentColor, 0.025); }
+                .app-header { padding: 10px 8px 16px 8px; }
+                .brand-mark { padding: 10px; border-radius: 13px;
+                              background-color: alpha(@accent_color, 0.16); }
+                .app-title { font-size: 23px; font-weight: 850; letter-spacing: -0.4px; }
                 .app-subtitle { font-size: 11px; letter-spacing: 0.5px; }
                 .status-panel { padding: 10px 14px; border-radius: 10px;
                                 background-color: alpha(currentColor, 0.07); }
                 .status-panel.connected { background-color: alpha(@success_color, 0.12); }
                 .status-panel.disconnected { background-color: alpha(@warning_color, 0.10); }
-                .section-eyebrow { font-size: 11px; font-weight: 750;
-                                   letter-spacing: 1px; color: alpha(currentColor, 0.58); }
+                .section-eyebrow { font-size: 10px; font-weight: 800;
+                                   letter-spacing: 1.2px; color: alpha(currentColor, 0.58); }
+                .dashboard-hero { padding: 22px 24px; border-radius: 16px;
+                                  border: 1px solid alpha(@accent_color, 0.20);
+                                  background-image: linear-gradient(115deg,
+                                    alpha(@accent_color, 0.17), alpha(@accent_color, 0.035)); }
+                .dashboard-hero-title { font-size: 27px; font-weight: 850;
+                                        letter-spacing: -0.6px; }
+                .dashboard-hero-copy { color: alpha(currentColor, 0.72); }
+                .dashboard-hero-icon { color: @accent_color; }
+                .dashboard-card { transition: background-color 150ms ease; }
                 .dashboard-card { transition: background-color 150ms ease; }
                 .dashboard-card:hover { background-color: alpha(@accent_color, 0.09); }
                 .dashboard-card-icon { color: @accent_color; }
@@ -50,6 +62,7 @@ class ControlWindow(Gtk.ApplicationWindow):
                 button.suggested-action { font-weight: 700; }
                 .dashboard-card { padding: 20px 20px 26px 20px; min-height: 150px;
                                   border: 1px solid alpha(currentColor, 0.09);
+                                  border-top: 3px solid alpha(@accent_color, 0.48);
                                   border-radius: 12px;
                                   background-color: alpha(currentColor, 0.065); }
                 .dashboard-label { font-size: 12px; font-weight: 700;
@@ -61,8 +74,9 @@ class ControlWindow(Gtk.ApplicationWindow):
                 .navigation-sidebar { padding: 8px 4px; }
                 .navigation-sidebar row { border-radius: 9px; margin: 2px 4px;
                                           padding: 3px 5px; }
-                .navigation-sidebar row:selected { background-color: alpha(@accent_color, 0.18);
-                                                    color: @accent_color; }
+                .navigation-sidebar row:selected { background-color: alpha(@accent_color, 0.15);
+                                                    color: @accent_color;
+                                                    border-left: 3px solid @accent_color; }
                 .navigation-sidebar row:hover:not(:selected) {
                     background-color: alpha(currentColor, 0.06);
                 }
@@ -81,6 +95,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.client = DesktopClient(self.queue_frame, self.queue_error)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        outer.add_css_class("control-root")
         outer.set_margin_top(16)
         outer.set_margin_bottom(16)
         outer.set_margin_start(18)
@@ -92,7 +107,11 @@ class ControlWindow(Gtk.ApplicationWindow):
         header.set_valign(Gtk.Align.CENTER)
         outer.append(header)
 
-        brand = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        brand_icon = Gtk.Image.new_from_icon_name("video-display-symbolic")
+        brand_icon.set_pixel_size(26)
+        brand_icon.add_css_class("brand-mark")
+        header.append(brand_icon)
+        brand = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         brand.set_hexpand(True)
         header.append(brand)
         title = Gtk.Label(label="Gear VR Control Center", xalign=0)
@@ -155,18 +174,32 @@ class ControlWindow(Gtk.ApplicationWindow):
         page, box = self.page()
         self.tabs.add_page(page, "Home", "Overview",
                            "dashboard summary connection controller packets battery touchpad gyro")
-        eyebrow = Gtk.Label(label="GEAR VR  /  HOME", xalign=0)
+        hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        hero.add_css_class("dashboard-hero")
+        hero.set_valign(Gtk.Align.CENTER)
+        box.append(hero)
+        hero_copy = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        hero_copy.set_hexpand(True)
+        hero.append(hero_copy)
+        eyebrow = Gtk.Label(label="GEAR VR  /  CONTROL CENTER", xalign=0)
         eyebrow.add_css_class("section-eyebrow")
-        box.append(eyebrow)
-        intro = Gtk.Label(label="Your controller at a glance", xalign=0)
-        intro.add_css_class("title-1")
-        box.append(intro)
-        intro.set_margin_bottom(4)
-        hint = Gtk.Label(label="Live status from the Gear VR controller daemon.",
+        hero_copy.append(eyebrow)
+        intro = Gtk.Label(label="Your controller.\nYour control.", xalign=0)
+        intro.add_css_class("dashboard-hero-title")
+        hero_copy.append(intro)
+        hint = Gtk.Label(label="Live status, input activity and configuration in one place.",
                          xalign=0, wrap=True)
-        hint.add_css_class("dim-label")
-        box.append(hint)
+        hint.add_css_class("dashboard-hero-copy")
+        hero_copy.append(hint)
+        hero_icon = Gtk.Image.new_from_icon_name("input-gaming-symbolic")
+        hero_icon.set_pixel_size(58)
+        hero_icon.add_css_class("dashboard-hero-icon")
+        hero.append(hero_icon)
 
+        section = Gtk.Label(label="LIVE OVERVIEW", xalign=0)
+        section.add_css_class("section-eyebrow")
+        section.set_margin_top(8)
+        box.append(section)
         grid = Gtk.Grid(column_spacing=14, row_spacing=14)
         grid.set_column_homogeneous(True)
         grid.set_margin_top(12)
