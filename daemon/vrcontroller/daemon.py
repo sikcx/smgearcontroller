@@ -43,6 +43,14 @@ def event_name(etype: int, code: int) -> str:
     return name if isinstance(name, str) else name[0]  # aliases come as a tuple
 
 
+def stream_stalled(last_packet_at: Optional[float], stream_started_at: float,
+                   now: float) -> bool:
+    """Whether the current BLE session has failed to produce fresh telemetry."""
+    if last_packet_at is None:
+        return now - stream_started_at > FIRST_PACKET_TIMEOUT
+    return now - last_packet_at > PACKET_STALE_TIMEOUT
+
+
 class Daemon:
     def __init__(self, config: Config, address: str, path: str):
         self.address = address
@@ -152,6 +160,17 @@ class Daemon:
                 except asyncio.TimeoutError:
                     await client.write_gatt_char(protocol.CMD_UUID, protocol.CMD_KEEPALIVE,
                                                  response=True)
+                    now = time.monotonic()
+                    last_packet = self.last_packet_monotonic
+                    if stream_stalled(last_packet, stream_started_at, now):
+                        if last_packet is None:
+                            raise BleakError(
+                                f"telemetry stream did not start within {FIRST_PACKET_TIMEOUT:.0f}s"
+                            )
+                        age = now - last_packet
+                        raise BleakError(
+                            f"telemetry stream stalled (last packet {age:.1f}s ago)"
+                        )
         self.state = "disconnected"
         log.info("disconnected")
 
