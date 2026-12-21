@@ -58,7 +58,7 @@ def _write(path, data):
                                          delete=False) as stream:
             temp = Path(stream.name)
             json.dump(data, stream, indent=2, allow_nan=False)
-            stream.write("\\n")
+            stream.write("\n")
         temp.replace(path)
     finally:
         if temp is not None:
