@@ -100,3 +100,5 @@ The GTK session monitor now retains up to 600 recent status samples and can copy
 ## Session report analysis (2026-12-22)
 
 JSON session exports now include per-axis raw gyroscope and accelerometer sample counts, min/max/mean/population standard deviation, plus sampled desktop update duration and interval statistics. These are deliberately labelled as sampled status-stream statistics, not BLE packet-loss or calibrated sensor claims. Added tests cover normal intervals, sensor summaries, missing values and invalid timestamps.
+
+Session JSON also includes a button press/release timeline reconstructed from retained status samples. It is explicitly labelled as observed status-stream transitions, not a lossless physical button event log.
