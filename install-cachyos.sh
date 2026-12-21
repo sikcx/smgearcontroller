@@ -4,6 +4,14 @@ cd "$(dirname "$0")"
 sudo pacman -S --needed python python-pip python-evdev python-gobject gtk4 bluez bluez-utils
 mkdir -p "$HOME/.local/share/gearvr-control-center"
 cp -a app web daemon assets requirements.txt launch.sh desktop.sh gearvr-control-center.desktop "$HOME/.local/share/gearvr-control-center/"
+
+# Record exactly which source revision this installation contains.
+build_commit="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+build_branch="$(git branch --show-current 2>/dev/null || echo unknown)"
+installed_at="$(date -u +'%Y-%m-%d %H:%M UTC')"
+printf '{"commit":"%s","branch":"%s","installed":"%s"}\\n' \
+  "$build_commit" "$build_branch" "$installed_at" \
+  > "$HOME/.local/share/gearvr-control-center/build-info.json"
 python3 -m venv "$HOME/.local/share/gearvr-control-center/.venv"
 "$HOME/.local/share/gearvr-control-center/.venv/bin/pip" install -r "$HOME/.local/share/gearvr-control-center/requirements.txt"
 sudo systemctl enable --now bluetooth
