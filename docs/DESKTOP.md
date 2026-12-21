@@ -30,7 +30,7 @@ from `requirements.txt` in that environment.
 - The daemon log and managed-process record are under
   `~/.cache/vrcontroller/`. Settings use the existing dashboard JSON and daemon
   TOML files. Restart the daemon after changing touchpad or button settings.
-  Gyro settings are applied while running.
+  Gyro settings are applied while running. The Air Mouse sensitivity page also shows live raw X/Y/Z gyro meters and motion magnitude; the touchpad page shows the live raw coordinate position and recent movement trail. Touchpad pointer presets and reset controls write the daemon TOML settings, so restart the daemon after using them. Scroll presets write only the scroll speed setting.
 - On desktops providing a StatusNotifierWatcher, a tray icon can reactivate
   the open window. Closing the window exits the UI and removes its tray icon.
   The daemon remains independent. Tray display depends on the desktop shell.
