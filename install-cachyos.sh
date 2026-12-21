@@ -46,7 +46,7 @@ for name in os.listdir("/proc"):
         continue
     try:
         process_uid = os.stat(f"/proc/{pid}").st_uid
-        raw = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\\0")
+        raw = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
         args = [part.decode(errors="replace") for part in raw if part]
         is_controller = any(args[i:i+2] == ["-m", "vrcontroller"] for i in range(len(args)-1))
         owns_status_port = False
@@ -54,7 +54,7 @@ for name in os.listdir("/proc"):
             for fd in os.listdir(f"/proc/{pid}/fd"):
                 try:
                     link = os.readlink(f"/proc/{pid}/fd/{fd}")
-                    match = re.fullmatch(r"socket:\\[(\\d+)\\]", link)
+                    match = re.fullmatch(r"socket:\[(\d+)\]", link)
                     if match and match.group(1) in socket_inodes:
                         owns_status_port = True
                         break
