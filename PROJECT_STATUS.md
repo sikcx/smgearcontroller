@@ -116,3 +116,8 @@ Session JSON summaries now report valid/invalid timestamps, duplicate and out-of
 The native dashboard now tracks observed controller connection periods, displays current connection uptime, and counts transitions from connected to disconnected during the current app run. A lost status stream ends the active period and records the reported error as the last reason. Counts are session-local and reflect observed status changes, not a guaranteed BLE disconnect event log. Added unit tests for uptime, transition counting and stream errors.
 
 The connection monitor also shows the most recent observed connection event/reason and provides a reset control for its session-local counters. Resetting while connected starts a fresh uptime measurement without disconnecting the controller.
+
+
+## Native gyro drift and noise monitor (2026-12-22)
+
+The native Air Mouse page now maintains a bounded 120-sample rolling estimate of per-axis raw gyro mean (bias estimate) and population standard deviation (noise sigma). A conservative sample/noise hint and manual reset are provided. This is read-only telemetry: it does not change saved calibration or pointer movement, and all values remain raw counts. Added unit tests for empty/collecting states, stationary bias, noisy variation, bounded history, reset and invalid values. Physical-device threshold validation remains pending.
