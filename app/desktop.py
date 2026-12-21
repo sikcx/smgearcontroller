@@ -21,6 +21,7 @@ from .tray import TrayItem
 from .feature_tests import BUTTONS, LiveTest, live_available, run_self_tests
 from .desktop_navigation import Navigation
 from .profile_store import load_profiles, save_profile, delete_profile
+from .version import APP_NAME, VERSION, read_build_info
 
 
 class ControlWindow(Gtk.ApplicationWindow):
@@ -165,6 +166,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         keys.connect("key-pressed", self.tabs.key_pressed)
         self.add_controller(keys)
         self.make_appearance_page()
+        self.make_about_page()
         self.make_dashboard_page()
         self.telemetry = Gtk.Label(label="Waiting for controller telemetry.", xalign=0,
                                    yalign=0, wrap=True, selectable=True)
@@ -251,6 +253,32 @@ class ControlWindow(Gtk.ApplicationWindow):
             xalign=0, wrap=True))
         self.apply_theme(current)
 
+
+    def make_about_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Settings", "About", "about version build commit update installed release")
+        box.append(Gtk.Label(label=APP_NAME, xalign=0, css_classes=["title-1"]))
+        box.append(Gtk.Label(
+            label="Native desktop control center for the Samsung Gear VR Controller.",
+            xalign=0, wrap=True))
+        info = read_build_info()
+        rows = (
+            ("Application version", VERSION),
+            ("Build", info.get("commit", "Development build")),
+            ("Branch", info.get("branch", "Unknown")),
+            ("Installed", info.get("installed", "Unknown")),
+        )
+        for label, value in rows:
+            value_label = Gtk.Label(label=value, xalign=1, selectable=True)
+            self.row(box, label, value_label)
+        box.append(Gtk.Label(
+            label="To update: pull the latest gui-redesign branch and run install-cachyos.sh again. "
+                  "The build identifier above changes when a newer commit is installed.",
+            xalign=0, wrap=True))
+        links = Gtk.Button(label="Open GitHub repository")
+        links.connect("clicked", lambda _button: Gio.AppInfo.launch_default_for_uri(
+            "https://github.com/sikcx/smgearcontroller", None))
+        box.append(links)
 
     def make_session_page(self):
         page, box = self.page()
