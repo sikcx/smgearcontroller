@@ -29,6 +29,8 @@ class SessionReportTests(unittest.TestCase):
         self.assertEqual(report["dropped_older_samples"], 604)
         self.assertEqual(report["button_presses"], {"trigger": 2})
         self.assertEqual(report["samples"][0]["gyro"], [1.5, -2, 3])
+        self.assertEqual(report["summary"]["sensors_raw_counts"]["gyro"]["x"]["mean"], 1.5)
+        self.assertEqual(report["summary"]["sample_interval_ms"]["count"], 0)
         self.assertNotIn("AA:BB:CC:DD:EE:FF", json.dumps(report))
 
     def test_non_finite_sensor_values_are_exported_as_null(self):
@@ -42,6 +44,32 @@ class SessionReportTests(unittest.TestCase):
         self.assertEqual(rows[0]["touch_x"], "120")
         self.assertEqual(rows[0]["gyro_z"], "3")
         self.assertEqual(rows[0]["buttons"], "trigger|home")
+
+    def test_summary_calculates_intervals_and_axis_statistics(self):
+        from app.session_report import summarize_samples
+        samples = [
+            {"timestamp": 10.0, "gyro": [1, 2, 3], "accel": [4, 5, 6]},
+            {"timestamp": 10.02, "gyro": [3, 4, 5], "accel": [6, 7, 8]},
+            {"timestamp": 10.07, "gyro": [5, 6, 7], "accel": [8, 9, 10]},
+        ]
+        summary = summarize_samples(samples)
+        self.assertEqual(summary["sample_interval_ms"]["count"], 2)
+        self.assertAlmostEqual(summary["sample_interval_ms"]["mean"], 35)
+        self.assertEqual(summary["sample_interval_ms"]["max"], 50)
+        self.assertEqual(summary["sampled_duration_seconds"], 0.07)
+        self.assertEqual(summary["sensors_raw_counts"]["gyro"]["x"]["min"], 1)
+        self.assertEqual(summary["sensors_raw_counts"]["gyro"]["x"]["max"], 5)
+        self.assertEqual(summary["sensors_raw_counts"]["gyro"]["x"]["mean"], 3)
+
+    def test_summary_handles_empty_or_invalid_timestamps(self):
+        from app.session_report import summarize_samples
+        summary = summarize_samples([
+            {"timestamp": float("nan"), "gyro": [None, None, None]},
+            {"timestamp": "invalid"},
+        ])
+        self.assertEqual(summary["sample_interval_ms"]["count"], 0)
+        self.assertIsNone(summary["sample_interval_ms"]["mean"])
+        self.assertEqual(summary["sensors_raw_counts"]["gyro"]["x"]["samples"], 0)
 
     def test_missing_sensor_values_remain_blank_in_csv(self):
         rows = list(csv.DictReader(io.StringIO(render_session_csv([{"state": "idle"}]))))
