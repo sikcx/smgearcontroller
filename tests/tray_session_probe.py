@@ -40,7 +40,7 @@ def check():
 def property_done(connection, result, _data):
     try:
         value = connection.call_finish(result).unpack()[0]
-        if value != "input-gaming":
+        if value != "gearvr-control-center":
             errors.append(f"Unexpected icon: {value}")
     except Exception as exc:
         errors.append(str(exc))
