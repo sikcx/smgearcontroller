@@ -174,6 +174,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.tabs.add_page(page, "Controller", "Live telemetry", "status sensors accelerometer gyro battery")
         self.make_session_page()
         self.make_air_page()
+        self.make_calibration_guide_page()
         self.make_input_page()
         self.make_testing_page()
         self.connect("close-request", self.close_requested)
@@ -605,7 +606,33 @@ class ControlWindow(Gtk.ApplicationWindow):
         calibrate.connect("clicked", self.calibrate)
         axes_box.append(calibrate)
 
-    def make_input_page(self):
+
+    def make_calibration_guide_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Air mouse", "Calibration guide",
+                           "guided gyro calibration stationary bias sensitivity axes")
+        box.append(Gtk.Label(label="Set up a steady, predictable gyro pointer in three steps.",
+                             xalign=0, wrap=True))
+        for heading, detail in (
+                ("1 · Prepare", "Connect the controller and place it on a stable, level surface. "
+                                "Keep it still during the capture."),
+                ("2 · Capture", "Collect five seconds of gyro and accelerometer samples. "
+                                "The result is saved to your local calibration file."),
+                ("3 · Tune", "Adjust sensitivity, smoothing, deadzone and axis selection. "
+                             "Test small movements before relying on the pointer.")):
+            title = Gtk.Label(label=heading, xalign=0)
+            title.add_css_class("title-3")
+            box.append(title)
+            box.append(Gtk.Label(label=detail, xalign=0, wrap=True))
+        capture = Gtk.Button(label="Start 5-second calibration")
+        capture.add_css_class("suggested-action")
+        capture.connect("clicked", self.calibrate)
+        box.append(capture)
+        box.append(Gtk.Label(
+            label="Calibration records sensor offsets; it does not prove the axis directions "
+                  "or physical sensor units are correct.",
+            xalign=0, wrap=True))
+\n    def make_input_page(self):
         page, box = self.page()
         self.tabs.add_page(page, "Input controls", "Touchpad", "pointer mouse speed acceleration smoothing invert")
         self.input_widgets = {}
