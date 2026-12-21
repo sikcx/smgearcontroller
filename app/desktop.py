@@ -27,6 +27,7 @@ from .feature_tests import BUTTONS, LiveTest, live_available, run_self_tests
 from .desktop_navigation import Navigation
 from .profile_store import load_profiles, save_profile, delete_profile
 from .version import APP_NAME, VERSION, read_build_info
+from .gyro_drift import GyroDriftMonitor
 
 
 class ControlWindow(Gtk.ApplicationWindow):
@@ -705,6 +706,17 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.air_widgets = {}
         self.air_live_status = Gtk.Label(label="Waiting for gyro telemetry", xalign=0, wrap=True)
         box.append(self.air_live_status)
+        self.gyro_drift_monitor = GyroDriftMonitor(window=120)
+        self.gyro_drift_summary = Gtk.Label(label="Drift estimate: collecting samples…", xalign=0, wrap=True)
+        self.gyro_noise_summary = Gtk.Label(label="Noise estimate: —", xalign=0, wrap=True)
+        box.append(self.gyro_drift_summary)
+        box.append(self.gyro_noise_summary)
+        drift_reset = Gtk.Button(label="Reset drift sample window")
+        drift_reset.connect("clicked", self.reset_gyro_drift_monitor)
+        box.append(drift_reset)
+        box.append(Gtk.Label(
+            label="Read-only rolling estimates from recent raw gyro samples. They do not change calibration or pointer movement.",
+            xalign=0, wrap=True))
         self.air_live_bars = {}
         for axis in "xyz":
             bar = Gtk.ProgressBar(show_text=True)
@@ -1023,10 +1035,29 @@ class ControlWindow(Gtk.ApplicationWindow):
             self.air_live_status.set_text("Gyro telemetry is non-finite")
             return
         magnitude = math.sqrt(sum(value * value for value in values))
+        self.gyro_drift_monitor.add(values)
+        report = self.gyro_drift_monitor.report()
+        if report["mean"] is not None:
+            mean = report["mean"]
+            sigma = report["sigma"]
+            self.gyro_drift_summary.set_text(
+                "Drift estimate (raw): "
+                + " · ".join(f"{axis.upper()} {value:+.1f}" for axis, value in zip("xyz", mean))
+                + f" · magnitude {report['magnitude']:.1f}")
+            self.gyro_noise_summary.set_text(
+                "Noise σ (raw): "
+                + " · ".join(f"{axis.upper()} {value:.1f}" for axis, value in zip("xyz", sigma))
+                + f" · {report['quality']} · {report['samples']} samples")
         enabled = self.current_air_values().get("enabled", False)
         self.air_live_status.set_text(
             f"Gyro {'active' if magnitude > 1.0 else 'steady'} · magnitude {magnitude:.1f} · "
             f"Air Mouse {'enabled' if enabled else 'disabled'}")
+
+    def reset_gyro_drift_monitor(self, _button):
+        self.gyro_drift_monitor.reset()
+        self.gyro_drift_summary.set_text("Drift estimate: collecting samples…")
+        self.gyro_noise_summary.set_text("Noise estimate: —")
+        self.action_label.set_text("Gyro drift sample window reset.")
 
     def clear_touchpad_trail(self, _button):
         self.touchpad_trail.clear()
