@@ -33,8 +33,16 @@ class ControlWindow(Gtk.ApplicationWindow):
                 .settings-row spinbutton { min-width: 110px; }
                 .app-header { padding: 8px 4px 14px 4px; }
                 .app-title { font-size: 22px; font-weight: 800; }
+                .app-subtitle { font-size: 11px; letter-spacing: 0.5px; }
                 .status-panel { padding: 10px 14px; border-radius: 10px;
                                 background-color: alpha(currentColor, 0.07); }
+                .status-panel.connected { background-color: alpha(@success_color, 0.12); }
+                .status-panel.disconnected { background-color: alpha(@warning_color, 0.10); }
+                .section-eyebrow { font-size: 11px; font-weight: 750;
+                                   letter-spacing: 1px; color: alpha(currentColor, 0.58); }
+                .dashboard-card { transition: background-color 150ms ease; }
+                .dashboard-card:hover { background-color: alpha(@accent_color, 0.09); }
+                .dashboard-card-icon { color: @accent_color; }
                 .page-shell { background-color: alpha(currentColor, 0.025);
                               border: 1px solid alpha(currentColor, 0.08);
                               border-radius: 14px; }
@@ -90,16 +98,19 @@ class ControlWindow(Gtk.ApplicationWindow):
         title = Gtk.Label(label="Gear VR Control Center", xalign=0)
         title.add_css_class("app-title")
         brand.append(title)
-        subtitle = Gtk.Label(label="Controller control and configuration", xalign=0)
+        subtitle = Gtk.Label(label="CONTROLLER CONTROL  ·  CONFIGURATION", xalign=0)
         subtitle.add_css_class("dim-label")
+        subtitle.add_css_class("app-subtitle")
         brand.append(subtitle)
 
         status_panel = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         status_panel.add_css_class("status-panel")
         status_panel.set_valign(Gtk.Align.CENTER)
         outer.append(status_panel)
-        status_icon = Gtk.Image.new_from_icon_name("network-offline-symbolic")
-        status_panel.append(status_icon)
+        self.status_panel = status_panel
+        self.status_icon = Gtk.Image.new_from_icon_name("network-offline-symbolic")
+        self.status_icon.add_css_class("dashboard-card-icon")
+        status_panel.append(self.status_icon)
         self.notice = Gtk.Label(label="Checking daemon…", xalign=0, wrap=True)
         self.notice.set_hexpand(True)
         self.notice.set_max_width_chars(0)
@@ -110,6 +121,8 @@ class ControlWindow(Gtk.ApplicationWindow):
         header.append(controls)
         for action in ("start", "stop", "restart"):
             button = Gtk.Button(label=action.title())
+            if action == "start":
+                button.add_css_class("suggested-action")
             button.connect("clicked", lambda _b, a=action: self.control(a))
             controls.append(button)
 
@@ -142,6 +155,9 @@ class ControlWindow(Gtk.ApplicationWindow):
         page, box = self.page()
         self.tabs.add_page(page, "Home", "Overview",
                            "dashboard summary connection controller packets battery touchpad gyro")
+        eyebrow = Gtk.Label(label="GEAR VR  /  HOME", xalign=0)
+        eyebrow.add_css_class("section-eyebrow")
+        box.append(eyebrow)
         intro = Gtk.Label(label="Your controller at a glance", xalign=0)
         intro.add_css_class("title-1")
         box.append(intro)
@@ -151,27 +167,33 @@ class ControlWindow(Gtk.ApplicationWindow):
         hint.add_css_class("dim-label")
         box.append(hint)
 
-        grid = Gtk.Grid(column_spacing=10, row_spacing=10)
+        grid = Gtk.Grid(column_spacing=14, row_spacing=14)
         grid.set_column_homogeneous(True)
+        grid.set_margin_top(12)
         box.append(grid)
         self.dashboard_values = {}
         cards = (
-            ("connection", "CONNECTION", "Checking…"),
-            ("rate", "PACKETS / SEC", "—"),
-            ("address", "CONTROLLER ADDRESS", "—"),
-            ("buttons", "BUTTONS PRESSED", "None"),
-            ("touch", "TOUCHPAD", "—"),
-            ("gyro", "GYROSCOPE", "—"),
+            ("connection", "CONNECTION", "Checking…", "network-wireless-symbolic"),
+            ("rate", "PACKETS / SEC", "—", "speedometer-symbolic"),
+            ("address", "CONTROLLER ADDRESS", "—", "bluetooth-symbolic"),
+            ("buttons", "BUTTONS PRESSED", "None", "input-gaming-symbolic"),
+            ("touch", "TOUCHPAD", "—", "input-mouse-symbolic"),
+            ("gyro", "GYROSCOPE", "—", "compass-symbolic"),
         )
-        for index, (key, label, initial) in enumerate(cards):
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for index, (key, label, initial, icon_name) in enumerate(cards):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
             card.add_css_class("dashboard-card")
+            card_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            icon = Gtk.Image.new_from_icon_name(icon_name)
+            icon.add_css_class("dashboard-card-icon")
+            card_header.append(icon)
             caption = Gtk.Label(label=label, xalign=0)
             caption.add_css_class("dashboard-label")
+            card_header.append(caption)
+            card.append(card_header)
             value = Gtk.Label(label=initial, xalign=0, wrap=True)
             value.add_css_class("dashboard-value")
             value.set_selectable(True)
-            card.append(caption)
             card.append(value)
             grid.attach(card, index % 2, index // 2, 1, 1)
             self.dashboard_values[key] = value
@@ -182,6 +204,8 @@ class ControlWindow(Gtk.ApplicationWindow):
         box.append(actions)
         for action in ("start", "stop", "restart"):
             button = Gtk.Button(label=action.title() + " daemon")
+            if action == "start":
+                button.add_css_class("suggested-action")
             button.connect("clicked", lambda _button, name=action: self.control(name))
             actions.append(button)
 
@@ -195,6 +219,12 @@ class ControlWindow(Gtk.ApplicationWindow):
         values = self.dashboard_values
         state = str(frame.get("state", "unknown")).replace("_", " ").title()
         values["connection"].set_text(state)
+        connected = state.casefold() == "connected"
+        self.status_panel.remove_css_class("connected")
+        self.status_panel.remove_css_class("disconnected")
+        self.status_panel.add_css_class("connected" if connected else "disconnected")
+        self.status_icon.set_from_icon_name(
+            "network-wireless-symbolic" if connected else "network-offline-symbolic")
         values["rate"].set_text(f"{frame.get('rate', 0)}")
         values["address"].set_text(frame.get("address") or "—")
         values["buttons"].set_text(", ".join(frame.get("buttons") or []) or "None")
@@ -495,6 +525,9 @@ class ControlWindow(Gtk.ApplicationWindow):
     def show_error(self, error):
         if not self.closing:
             self.notice.set_text("Daemon unavailable · " + error)
+            self.status_panel.remove_css_class("connected")
+            self.status_panel.add_css_class("disconnected")
+            self.status_icon.set_from_icon_name("network-offline-symbolic")
             self.telemetry.set_text("Waiting for controller telemetry.")
             self.dashboard_values["connection"].set_text("Unavailable")
             self.dashboard_hint.set_text(error)
