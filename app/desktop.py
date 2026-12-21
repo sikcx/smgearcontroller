@@ -288,7 +288,7 @@ class ControlWindow(Gtk.ApplicationWindow):
     def make_session_page(self):
         page, box = self.page()
         self.tabs.add_page(page, "Controller", "Session monitor",
-                           "status update timing jitter button activity sensor history live rate")
+                           "status update timing jitter button activity sensor history live rate export csv json")
         box.append(Gtk.Label(
             label="Live read-only statistics from the desktop status stream. Updates may be coalesced.",
             xalign=0, wrap=True))
