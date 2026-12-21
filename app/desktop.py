@@ -36,10 +36,11 @@ class ControlWindow(Gtk.ApplicationWindow):
                 .status-panel { padding: 8px 12px; border-radius: 8px;
                                 background-color: rgba(128,128,128,0.10); }
                 .page-shell { background-color: rgba(128,128,128,0.035); border-radius: 12px; }
-                .dashboard-card { padding: 14px; border-radius: 10px;
+                button { min-height: 38px; padding: 6px 12px; }
+                .dashboard-card { padding: 18px; min-height: 112px; border-radius: 10px;
                                   background-color: rgba(128,128,128,0.10); }
-                .dashboard-label { font-size: 12px; color: alpha(currentColor, 0.72); }
-                .dashboard-value { font-size: 21px; font-weight: 700; }
+                .dashboard-label { font-size: 13px; color: alpha(currentColor, 0.72); }
+                .dashboard-value { font-size: 24px; font-weight: 700; }
             """)
             Gtk.StyleContext.add_provider_for_display(self.get_display(), app.style_provider,
                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -123,8 +124,9 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.tabs.add_page(page, "Home", "Overview",
                            "dashboard summary connection controller packets battery touchpad gyro")
         intro = Gtk.Label(label="Your controller at a glance", xalign=0)
-        intro.add_css_class("title-2")
+        intro.add_css_class("title-1")
         box.append(intro)
+        intro.set_margin_bottom(4)
         hint = Gtk.Label(label="Live status from the Gear VR controller daemon.",
                          xalign=0, wrap=True)
         hint.add_css_class("dim-label")
@@ -155,8 +157,9 @@ class ControlWindow(Gtk.ApplicationWindow):
             grid.attach(card, index % 2, index // 2, 1, 1)
             self.dashboard_values[key] = value
 
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        actions.set_margin_top(8)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        actions.set_margin_top(12)
+        actions.add_css_class("dashboard-actions")
         box.append(actions)
         for action in ("start", "stop", "restart"):
             button = Gtk.Button(label=action.title() + " daemon")
