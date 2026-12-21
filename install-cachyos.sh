@@ -9,7 +9,7 @@ cp -a app web daemon assets requirements.txt launch.sh desktop.sh gearvr-control
 build_commit="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 build_branch="$(git branch --show-current 2>/dev/null || echo unknown)"
 installed_at="$(date -u +'%Y-%m-%d %H:%M UTC')"
-printf '{"commit":"%s","branch":"%s","installed":"%s"}\\n' \
+printf '{"commit":"%s","branch":"%s","installed":"%s"}\n' \
   "$build_commit" "$build_branch" "$installed_at" \
   > "$HOME/.local/share/gearvr-control-center/build-info.json"
 python3 -m venv "$HOME/.local/share/gearvr-control-center/.venv"
