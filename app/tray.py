@@ -120,7 +120,7 @@ class TrayItem:
     def menu_property(self, _connection, _sender, _path, _interface, name):
         values = {
             "Version": GLib.Variant("u", 3),
-            "Text方向": GLib.Variant("s", "ltr"),
+            "TextDirection": GLib.Variant("s", "ltr"),
             "Status": GLib.Variant("s", "normal"),
         }
         return values.get(name)
