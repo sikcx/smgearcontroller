@@ -37,7 +37,7 @@ MENU_XML = """
 <method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
 <signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
 <property name="Version" type="u" access="read"/>
-<property name="Text方向" type="s" access="read"/>
+<property name="TextDirection" type="s" access="read"/>
 <property name="Status" type="s" access="read"/>
 </interface></node>
 """
