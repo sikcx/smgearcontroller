@@ -130,7 +130,6 @@ class Daemon:
         """One connection: start the stream, keep it alive until disconnect."""
         disconnected = asyncio.Event()
         self.last_packet_monotonic = None
-        stream_started_at = time.monotonic()
         self.state = "connecting"
         if await bluez.is_connected(self.path):
             # Already connected (e.g. by bluetoothctl): it does not advertise, so a scan
@@ -154,6 +153,7 @@ class Daemon:
             await client.start_notify(protocol.DATA_UUID, self.on_data)
             for cmd in protocol.START_SEQUENCE:
                 await client.write_gatt_char(protocol.CMD_UUID, cmd, response=True)
+            stream_started_at = time.monotonic()
             while not disconnected.is_set():
                 try:
                     await asyncio.wait_for(disconnected.wait(), KEEPALIVE_INTERVAL)
