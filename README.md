@@ -68,7 +68,7 @@ Or run from the project directory:
 ./launch.sh
 ```
 
-The dashboard opens at `http://127.0.0.1:8766`. It binds to localhost only and should not be exposed to a LAN or public network.
+The dashboard opens at `http://127.0.0.1:8766`; the daemon status endpoint remains on `http://127.0.0.1:8765`. They are supervised as one service: launching the dashboard starts the daemon, stopping the daemon also shuts down the dashboard, and stopping the dashboard terminates the daemon. The dashboard binds to localhost only and should not be exposed to a LAN or public network.
 
 ## Tests
 
