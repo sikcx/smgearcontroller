@@ -16,11 +16,28 @@ fi
 
 python3 - <<'PY'
 import os
+import re
 import signal
 import time
 
 uid = os.getuid()
-targets = []
+targets = set()
+root_listeners = set()
+
+# Find the actual owner of TCP port 8765. The old daemon can have a
+# different command line (for example, an installed vrcontroller script).
+socket_inodes = set()
+for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+    try:
+        with open(table) as stream:
+            next(stream, None)
+            for line in stream:
+                fields = line.split()
+                if len(fields) > 9 and fields[1].rsplit(":", 1)[-1].upper() == "2235" and fields[3] == "0A":
+                    socket_inodes.add(fields[9])
+    except OSError:
+        pass
+
 for name in os.listdir("/proc"):
     if not name.isdigit():
         continue
@@ -28,39 +45,76 @@ for name in os.listdir("/proc"):
     if pid == os.getpid():
         continue
     try:
-        if os.stat(f"/proc/{pid}").st_uid != uid:
-            continue
+        process_uid = os.stat(f"/proc/{pid}").st_uid
         raw = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\\0")
         args = [part.decode(errors="replace") for part in raw if part]
-        # Match the actual controller module command, not arbitrary Python apps.
-        if any(args[i:i+2] == ["-m", "vrcontroller"] for i in range(len(args)-1)):
-            targets.append(pid)
+        is_controller = any(args[i:i+2] == ["-m", "vrcontroller"] for i in range(len(args)-1))
+        owns_status_port = False
+        if socket_inodes:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    link = os.readlink(f"/proc/{pid}/fd/{fd}")
+                    match = re.fullmatch(r"socket:\\[(\\d+)\\]", link)
+                    if match and match.group(1) in socket_inodes:
+                        owns_status_port = True
+                        break
+                except OSError:
+                    continue
+        if is_controller or owns_status_port:
+            if process_uid == uid:
+                targets.add(pid)
+            else:
+                root_listeners.add(pid)
     except (OSError, ProcessLookupError):
         continue
 
-for pid in targets:
+if root_listeners:
+    raise SystemExit(
+        "Controller status port 8765 is owned by another user/root process "
+        f"(PID(s) {sorted(root_listeners)}). Refusing to leave an old daemon running."
+    )
+
+for pid in sorted(targets):
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
 
+def alive(pid):
+    try:
+        fields = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+        return fields[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
 deadline = time.monotonic() + 10
-while targets and time.monotonic() < deadline:
-    targets = [pid for pid in targets if os.path.exists(f"/proc/{pid}")]
+while any(alive(pid) for pid in targets) and time.monotonic() < deadline:
     time.sleep(0.1)
 
-if targets:
-    for pid in targets:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    time.sleep(0.3)
-    still_running = [pid for pid in targets if os.path.exists(f"/proc/{pid}")]
-    if still_running:
-        raise SystemExit(f"Could not stop old controller daemon(s): {still_running}. Update aborted.")
+remaining = [pid for pid in targets if alive(pid)]
+for pid in remaining:
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+time.sleep(0.3)
+remaining = [pid for pid in targets if alive(pid)]
+if remaining:
+    raise SystemExit(f"Could not stop old controller process(es): {remaining}. Update aborted.")
 
-print("Old controller daemon stopped.")
+# Verify the status port is actually free before installing/restarting.
+for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+    try:
+        with open(table) as stream:
+            next(stream, None)
+            for line in stream:
+                fields = line.split()
+                if len(fields) > 3 and fields[1].rsplit(":", 1)[-1].upper() == "2235" and fields[3] == "0A":
+                    raise SystemExit("TCP port 8765 is still occupied; update aborted.")
+    except FileNotFoundError:
+        pass
+
+print("Old controller daemon stopped; TCP port 8765 is free.")
 PY
 
 # Clear stale ownership metadata only after confirming the old processes exited.
