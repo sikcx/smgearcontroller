@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 APP_NAME = "GVR Control Deck"
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 BUILD_INFO = Path(__file__).resolve().parent.parent / "build-info.json"
 
 
