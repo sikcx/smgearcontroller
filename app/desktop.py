@@ -20,6 +20,7 @@ from .desktop_client import (AIR_DEFAULTS, DAEMON_CONFIG, DesktopClient, input_c
 from .tray import TrayItem
 from .feature_tests import BUTTONS, LiveTest, live_available, run_self_tests
 from .desktop_navigation import Navigation
+from .profile_store import load_profiles, save_profile, delete_profile
 
 
 class ControlWindow(Gtk.ApplicationWindow):
@@ -605,6 +606,94 @@ class ControlWindow(Gtk.ApplicationWindow):
         calibrate = Gtk.Button(label="Calibrate gyro · hold controller still for 5 seconds")
         calibrate.connect("clicked", self.calibrate)
         axes_box.append(calibrate)
+        self.make_profile_controls(box)
+
+    def make_profile_controls(self, box):
+        profiles_page, profiles_box = self.page()
+        self.tabs.add_page(profiles_page, "Air mouse", "Profiles",
+                           "save load delete named gyro settings game profiles")
+        profiles_box.append(Gtk.Label(
+            label="Save different gyro setups for desktop use, games or applications. "
+                  "Profiles only change air-mouse settings; they do not alter daemon mappings.",
+            xalign=0, wrap=True))
+        self.profile_picker = Gtk.DropDown.new_from_strings(["No saved profiles"])
+        self.profile_picker.values = ()
+        self.row(profiles_box, "Saved profile", self.profile_picker)
+        self.profile_name = Gtk.Entry(placeholder_text="Profile name")
+        self.row(profiles_box, "Name", self.profile_name)
+        actions = Gtk.Box(spacing=8)
+        save = Gtk.Button(label="Save current settings")
+        save.connect("clicked", self.save_named_profile)
+        load = Gtk.Button(label="Load selected")
+        load.connect("clicked", self.load_named_profile)
+        delete = Gtk.Button(label="Delete selected")
+        delete.connect("clicked", self.delete_named_profile)
+        for button in (save, load, delete):
+            actions.append(button)
+        profiles_box.append(actions)
+        self.refresh_profile_picker()
+
+    def refresh_profile_picker(self, selected=None):
+        try:
+            profiles = load_profiles()
+            names = tuple(sorted(profiles))
+            self.profile_picker.set_model(Gtk.StringList.new(list(names) or ["No saved profiles"]))
+            self.profile_picker.values = names
+            if selected in names:
+                self.profile_picker.set_selected(names.index(selected))
+            elif names:
+                self.profile_picker.set_selected(0)
+            self.action_label.set_text(f"{len(names)} saved air-mouse profile(s).")
+        except (OSError, ValueError, TypeError) as exc:
+            self.profile_picker.set_model(Gtk.StringList.new(["Profiles unavailable"]))
+            self.profile_picker.values = ()
+            self.action_label.set_text(f"Profile error: {exc}")
+
+    def current_air_values(self):
+        values = {}
+        for key, widget in self.air_widgets.items():
+            if isinstance(widget, Gtk.CheckButton):
+                values[key] = widget.get_active()
+            elif isinstance(widget, Gtk.SpinButton):
+                values[key] = widget.get_value()
+            else:
+                values[key] = widget.values[widget.get_selected()]
+        return values
+
+    def save_named_profile(self, _button):
+        try:
+            name = self.profile_name.get_text()
+            save_profile(name, self.current_air_values())
+            self.refresh_profile_picker(name.strip())
+            self.action_label.set_text(f"Saved profile: {name.strip()}")
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Profile save failed: {exc}")
+
+    def load_named_profile(self, _button):
+        try:
+            name = self.profile_picker.values[self.profile_picker.get_selected()]
+            values = load_profiles()[name]
+            for key, value in values.items():
+                widget = self.air_widgets.get(key)
+                if isinstance(widget, Gtk.CheckButton):
+                    widget.set_active(value)
+                elif isinstance(widget, Gtk.SpinButton):
+                    widget.set_value(value)
+                elif widget is not None:
+                    widget.set_selected(widget.values.index(value))
+            save_air(self.current_air_values())
+            self.action_label.set_text(f"Loaded profile: {name}")
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+            self.action_label.set_text(f"Profile load failed: {exc}")
+
+    def delete_named_profile(self, _button):
+        try:
+            name = self.profile_picker.values[self.profile_picker.get_selected()]
+            delete_profile(name)
+            self.refresh_profile_picker()
+            self.action_label.set_text(f"Deleted profile: {name}")
+        except (OSError, ValueError, TypeError, IndexError) as exc:
+            self.action_label.set_text(f"Profile delete failed: {exc}")
 
 
     def make_calibration_guide_page(self):
@@ -676,16 +765,8 @@ class ControlWindow(Gtk.ApplicationWindow):
             target.append(Gtk.Label(label="Restart the daemon to apply input changes.", xalign=0, wrap=True))
 
     def save_air(self, _button):
-        values = {}
-        for key, widget in self.air_widgets.items():
-            if isinstance(widget, Gtk.CheckButton):
-                values[key] = widget.get_active()
-            elif isinstance(widget, Gtk.SpinButton):
-                values[key] = widget.get_value()
-            else:
-                values[key] = widget.values[widget.get_selected()]
         try:
-            save_air(values)
+            save_air(self.current_air_values())
             self.action_label.set_text("Air-mouse settings saved.")
         except (OSError, ValueError, TypeError) as exc:
             self.action_label.set_text(f"Save failed: {exc}")
