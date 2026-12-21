@@ -1,4 +1,5 @@
 """GTK4 control center. The window never owns the controller daemon."""
+import json
 import os
 import sys
 import threading
@@ -21,12 +22,12 @@ from .desktop_navigation import Navigation
 
 class ControlWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Gear VR Control Center")
+        super().__init__(application=app, title="Goon VR Controller Dashboard")
         self.set_default_size(1040, 720)
         self.set_size_request(820, 560)
         if app.style_provider is None:
             app.style_provider = Gtk.CssProvider()
-            app.style_provider.load_from_data(b"""
+            app.style_css = """
                 .settings-row { padding: 10px 12px; background-color: rgba(128,128,128,0.09);
                                 border-radius: 8px; }
                 .settings-row entry { min-width: 150px; }
@@ -81,7 +82,8 @@ class ControlWindow(Gtk.ApplicationWindow):
                 }
                 .navigation-sidebar row label { font-weight: 550; }
                 .settings-row { border: 1px solid alpha(currentColor, 0.06); }
-            """)
+            """
+            app.style_provider.load_from_data((self.theme_css("Purple") + app.style_css).encode())
             Gtk.StyleContext.add_provider_for_display(self.get_display(), app.style_provider,
                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.app = app
@@ -155,6 +157,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.tabs.key_pressed)
         self.add_controller(keys)
+        self.make_appearance_page()
         self.make_dashboard_page()
         self.telemetry = Gtk.Label(label="Waiting for controller telemetry.", xalign=0,
                                    yalign=0, wrap=True, selectable=True)
@@ -169,6 +172,74 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.connect("close-request", self.close_requested)
         self.client.start()
 
+
+    @staticmethod
+    def theme_css(theme):
+        palettes = {
+            "Purple": ("#a855f7", "#22c55e"),
+            "Red": ("#ff334f", "#ff5268"),
+            "Matrix AMOLED": ("#00ff66", "#00cc55"),
+            "The Classic": ("#8b7bd8", "#62d8cf"),
+        }
+        accent, success = palettes.get(theme, palettes["Purple"])
+        css = f"@define-color accent_color {accent};\\n@define-color success_color {success};\\n"
+        if theme == "Matrix AMOLED":
+            css += """
+                .control-root, .page-shell { background-color: #000000; }
+                .dashboard-card, .status-panel, .settings-row {
+                    background-color: #050b07; border-color: #123d22;
+                }
+                .dashboard-hero {
+                    background-image: repeating-linear-gradient(90deg,
+                        rgba(0,255,90,0.035) 0px, rgba(0,255,90,0.035) 1px,
+                        transparent 1px, transparent 24px);
+                    background-color: #010402;
+                    border-color: #075b2a;
+                }
+                .app-title, .dashboard-value { color: #b5ffd0; }
+            """
+        elif theme == "The Classic":
+            css += """
+                .control-root { background-color: alpha(currentColor, 0.025); }
+                .dashboard-hero { background-image: none; }
+            """
+        return css
+
+    def apply_theme(self, theme):
+        self.current_theme = theme
+        self.app.style_provider.load_from_data(
+            (self.theme_css(theme) + self.app.style_css).encode())
+        path = os.path.expanduser("~/.config/gearvr-control-center/theme.json")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as stream:
+                json.dump({"theme": theme}, stream)
+        except OSError as exc:
+            self.action_label.set_text(f"Theme changed, but preference could not be saved: {exc}")
+
+    def make_appearance_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Settings", "Appearance", "theme colour purple red green matrix classic")
+        box.append(Gtk.Label(label="Choose the dashboard colour scheme.", xalign=0, wrap=True))
+        choices = ("Purple", "Red", "Matrix AMOLED", "The Classic")
+        self.theme_picker = Gtk.DropDown.new_from_strings(choices)
+        current = "Purple"
+        path = os.path.expanduser("~/.config/gearvr-control-center/theme.json")
+        try:
+            with open(path, "r", encoding="utf-8") as stream:
+                current = json.load(stream).get("theme", current)
+        except (OSError, ValueError, TypeError):
+            pass
+        self.theme_picker.set_selected(choices.index(current) if current in choices else 0)
+        self.theme_picker.connect("notify::selected",
+                                  lambda picker, _param: self.apply_theme(choices[picker.get_selected()]))
+        self.row(box, "Dashboard theme", self.theme_picker)
+        box.append(Gtk.Label(
+            label="Matrix AMOLED uses a true-black background with restrained green code styling. "
+                  "The Classic keeps the original Gear VR Control Center appearance.",
+            xalign=0, wrap=True))
+        self.apply_theme(current)
+
     def make_dashboard_page(self):
         page, box = self.page()
         self.tabs.add_page(page, "Home", "Overview",
@@ -180,7 +251,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         hero_copy = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
         hero_copy.set_hexpand(True)
         hero.append(hero_copy)
-        eyebrow = Gtk.Label(label="GEAR VR  /  CONTROL CENTER", xalign=0)
+        eyebrow = Gtk.Label(label="GOON VR  /  CONTROLLER DASHBOARD", xalign=0)
         eyebrow.add_css_class("section-eyebrow")
         hero_copy.append(eyebrow)
         intro = Gtk.Label(label="Your controller.\nYour control.", xalign=0)
