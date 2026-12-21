@@ -62,6 +62,10 @@ The keyboard engine and gyro uinput path are implemented. Basic gyro movement wo
 
 Controller connection and touchpad cursor movement have been verified. Live telemetry and sensor values still need validation across hardware and firmware revisions.
 
+## Air Mouse and touchpad usability upgrade (2026-12-22)
+
+The native Air Mouse page now displays live raw gyro X/Y/Z meters and motion magnitude, alongside the existing tuning controls and presets. It includes a reset-to-defaults action. The Touchpad page now includes a live coordinate pad with a short recent movement trail, pointer-feel presets (Precision, Balanced, Fast, Raw), clear-trail and reset-defaults controls. Scrolling includes Slow, Normal and Fast speed presets. Touchpad and scroll settings are written through the existing validated TOML settings helper; the daemon must be restarted for those changes to take effect. These visual meters display raw telemetry and do not claim calibrated sensor units. Hardware feel and GTK rendering still need validation on the target desktop.
+
 ## Security
 
 The dashboard is intended for localhost use only. Keep it bound to `127.0.0.1`; do not expose its command API to untrusted networks.
