@@ -110,3 +110,5 @@ Session JSON summaries now report valid/invalid timestamps, duplicate and out-of
 ## Desktop connection session tracking (2026-12-22)
 
 The native dashboard now tracks observed controller connection periods, displays current connection uptime, and counts transitions from connected to disconnected during the current app run. A lost status stream ends the active period and records the reported error as the last reason. Counts are session-local and reflect observed status changes, not a guaranteed BLE disconnect event log. Added unit tests for uptime, transition counting and stream errors.
+
+The connection monitor also shows the most recent observed connection event/reason and provides a reset control for its session-local counters. Resetting while connected starts a fresh uptime measurement without disconnecting the controller.
