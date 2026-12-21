@@ -22,7 +22,8 @@ from .desktop_navigation import Navigation
 class ControlWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Gear VR Control Center")
-        self.set_default_size(960, 700)
+        self.set_default_size(1040, 720)
+        self.set_size_request(820, 560)
         if app.style_provider is None:
             app.style_provider = Gtk.CssProvider()
             app.style_provider.load_from_data(b"""
@@ -30,6 +31,11 @@ class ControlWindow(Gtk.ApplicationWindow):
                                 border-radius: 8px; }
                 .settings-row entry { min-width: 150px; }
                 .settings-row spinbutton { min-width: 110px; }
+                .app-header { padding: 4px 2px 12px 2px; }
+                .app-title { font-size: 20px; font-weight: 700; }
+                .status-panel { padding: 8px 12px; border-radius: 8px;
+                                background-color: rgba(128,128,128,0.10); }
+                .page-shell { background-color: rgba(128,128,128,0.035); border-radius: 12px; }
             """)
             Gtk.StyleContext.add_provider_for_display(self.get_display(), app.style_provider,
                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -42,31 +48,54 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.live_test = None
         self.client = DesktopClient(self.queue_frame, self.queue_error)
 
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         outer.set_margin_top(16)
         outer.set_margin_bottom(16)
-        outer.set_margin_start(16)
-        outer.set_margin_end(16)
+        outer.set_margin_start(18)
+        outer.set_margin_end(18)
         self.set_child(outer)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        header.add_css_class("app-header")
+        header.set_valign(Gtk.Align.CENTER)
+        outer.append(header)
+
+        brand = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        brand.set_hexpand(True)
+        header.append(brand)
         title = Gtk.Label(label="Gear VR Control Center", xalign=0)
-        title.add_css_class("title-1")
-        outer.append(title)
-        subtitle = Gtk.Label(label="Controller settings and diagnostics", xalign=0)
+        title.add_css_class("app-title")
+        brand.append(title)
+        subtitle = Gtk.Label(label="Controller control and configuration", xalign=0)
         subtitle.add_css_class("dim-label")
-        outer.append(subtitle)
-        self.notice = Gtk.Label(label="Checking daemon status…", xalign=0, wrap=True)
-        outer.append(self.notice)
-        controls = Gtk.Box(spacing=8)
-        outer.append(controls)
+        brand.append(subtitle)
+
+        status_panel = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        status_panel.add_css_class("status-panel")
+        status_panel.set_valign(Gtk.Align.CENTER)
+        header.append(status_panel)
+        status_icon = Gtk.Image.new_from_icon_name("network-offline-symbolic")
+        status_panel.append(status_icon)
+        self.notice = Gtk.Label(label="Checking daemon…", xalign=0)
+        self.notice.set_ellipsize(3)
+        self.notice.set_max_width_chars(30)
+        status_panel.append(self.notice)
+
+        controls = Gtk.Box(spacing=6)
+        controls.set_valign(Gtk.Align.CENTER)
+        header.append(controls)
         for action in ("start", "stop", "restart"):
             button = Gtk.Button(label=action.title())
             button.connect("clicked", lambda _b, a=action: self.control(a))
             controls.append(button)
+
         self.action_label = Gtk.Label(xalign=0, wrap=True)
+        self.action_label.add_css_class("dim-label")
         outer.append(self.action_label)
 
         self.tabs = Navigation()
         self.tabs.set_vexpand(True)
+        self.tabs.add_css_class("page-shell")
         outer.append(self.tabs)
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.tabs.key_pressed)
