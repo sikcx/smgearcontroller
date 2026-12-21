@@ -18,6 +18,7 @@ except (ImportError, ValueError) as exc:
     sys.exit(1)
 
 from .daemon_control import DaemonControl, process_identity
+from .connection_history import ConnectionHistory
 from .desktop_client import (AIR_DEFAULTS, DAEMON_CONFIG, DesktopClient, input_config,
                              load_air, save_air)
 from .tray import TrayItem
@@ -99,6 +100,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.frame_scheduled = False
         self.closing = False
         self.last_frame = None
+        self.connection_history = ConnectionHistory()
         self.live_test = None
         self.session_history = deque(maxlen=128)
         self.session_samples = deque(maxlen=600)
@@ -461,6 +463,8 @@ class ControlWindow(Gtk.ApplicationWindow):
             ("buttons", "BUTTONS PRESSED", "None", "input-gaming-symbolic"),
             ("touch", "TOUCHPAD", "—", "input-mouse-symbolic"),
             ("gyro", "GYROSCOPE", "—", "compass-symbolic"),
+            ("uptime", "CONNECTION UPTIME", "—", "timer-symbolic"),
+            ("disconnects", "DISCONNECTS THIS RUN", "0", "network-error-symbolic"),
         )
         for index, (key, label, initial, icon_name) in enumerate(cards):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -501,6 +505,13 @@ class ControlWindow(Gtk.ApplicationWindow):
         values = self.dashboard_values
         state = str(frame.get("state", "unknown")).replace("_", " ").title()
         values["connection"].set_text(state)
+        history = self.connection_history.update(state)
+        seconds = int(history["uptime_seconds"])
+        hours, remainder = divmod(seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        values["uptime"].set_text(f"{hours}h {minutes:02d}m {seconds:02d}s" if hours
+                                  else f"{minutes}m {seconds:02d}s")
+        values["disconnects"].set_text(str(history["disconnects"]))
         connected = state.casefold() == "connected"
         self.status_panel.remove_css_class("connected")
         self.status_panel.remove_css_class("disconnected")
@@ -946,6 +957,9 @@ class ControlWindow(Gtk.ApplicationWindow):
     def show_error(self, error):
         if not self.closing:
             self.notice.set_text("Daemon unavailable · " + error)
+            history = self.connection_history.stream_error(error)
+            self.dashboard_values["uptime"].set_text("Offline")
+            self.dashboard_values["disconnects"].set_text(str(history["disconnects"]))
             self.status_panel.remove_css_class("connected")
             self.status_panel.add_css_class("disconnected")
             self.status_icon.set_from_icon_name("network-offline-symbolic")
