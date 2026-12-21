@@ -12,5 +12,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run smoke tests
+      - name: Install test/runtime dependencies
+        run: python -m pip install -r requirements.txt pytest
+      - name: Run dashboard tests
         run: python -m unittest discover -s tests -v
+      - name: Run bundled daemon tests
+        run: PYTHONPATH=daemon python -m pytest daemon/tests -q

@@ -2,15 +2,15 @@
 
 Target: Samsung Gear VR Controller **ET-YO324 / SM-R324**, CachyOS Linux.
 
-## Latest daemon telemetry integration
+## Bundled daemon telemetry integration
 
 The dashboard now consumes the upstream `vrcontroller` daemon's local Server-Sent Events endpoint at `http://127.0.0.1:8765/events`. It does not open a second BLE connection. The dashboard backend mirrors the daemon snapshot, normalizes its IMU/touch/button data for the existing visualizations, and keeps a bounded 600-packet in-memory history. The sensor page, calibration capture and recorder now use this shared stream.
 
-The upstream daemon remains responsible for BLE pairing, connection, stream-start commands, keepalive and uinput events. The dashboard's former direct BLE session remains in the code for reference but is no longer used by the sensor page or recorder. The daemon status page is still available at `http://127.0.0.1:8765/`.
+The bundled daemon in `daemon/vrcontroller` remains responsible for BLE pairing, connection, stream-start commands, keepalive and uinput events. The dashboard's former direct BLE session remains in the code for reference but is no longer used by the sensor page or recorder. The daemon status page is still available at `http://127.0.0.1:8765/`.
 
 ## Current repository state
 
-The repository contains a Python localhost dashboard, a responsive web interface, CachyOS install/launch scripts, ET-YO324 protocol research notes, offline smoke tests and a GitHub Actions workflow. The app wraps the existing upstream `vrcontroller` daemon; it is not a standalone driver.
+The repository contains a Python localhost dashboard, a responsive web interface, CachyOS install/launch scripts, ET-YO324 protocol research notes, offline tests, and a bundled `vrcontroller` BLE/uinput daemon based on the upstream MIT project.
 
 ### Implemented in this repository
 
@@ -42,7 +42,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 
 ### Not implemented or not verified
 
-- Automatic BLE reconnect and robust connection lifecycle handling.
+- Physical end-to-end validation of bundled daemon reconnect and stream watchdog behaviour.
 - Physical end-to-end validation of the new upstream SSE bridge on the user's machine.
 - Verified touchpad coordinate packing and calibrated IMU physical units.
 - Gyro orientation/air-mouse OS pointer output (only a raw preview exists).

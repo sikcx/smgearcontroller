@@ -1,6 +1,6 @@
 # Gear VR Control Center — CachyOS
 
-A local-only control panel for the Samsung Gear VR Controller **ET-YO324 / SM-R324** on Linux. It currently manages the existing `tapiau/Samsung-VR-Controller` daemon; it is not yet a standalone BLE driver.
+A local-only control panel and BLE/uinput daemon for the Samsung Gear VR Controller **ET-YO324 / SM-R324** on Linux. The daemon is bundled under `daemon/vrcontroller`, so the dashboard and controller driver are maintained and pulled from this single repository. The bundled daemon is based on [tapiau/Samsung-VR-Controller](https://github.com/tapiau/Samsung-VR-Controller) under its MIT license; see `daemon/LICENSE`.
 
 ## Current interface
 
@@ -24,8 +24,8 @@ The dashboard includes:
 
 ## What currently works
 
-- Start and stop the upstream daemon through an existing systemd user service, or launch/stop it directly from a detected upstream checkout. Enable/disable autostart is available only when a systemd user service exists.
-- Invoke the upstream `vrcontroller pair` command.
+- Start and stop the bundled daemon directly, or use an existing systemd user service when installed. Enable/disable autostart is available only when a systemd user service exists.
+- Invoke the bundled `vrcontroller pair` command.
 - Scan nearby BLE devices with Bleak, show RSSI/service UUID metadata, and flag likely ET-YO324 matches using its documented service UUID/name hints.
 - Explicitly connect to a selected BLE device, subscribe to the documented data characteristic, and display decoded notification snapshots through a local API. This is passive: the app sends no GATT writes or stream-start commands.
 - Fall back to `bluetoothctl` scanning when the Bleak backend is unavailable.
@@ -52,7 +52,7 @@ See the [full feature programme](docs/FULL-FEATURE-PROGRAMME.md) and [PROJECT_ST
 
 ## Install on CachyOS
 
-Requirements: Python 3.10+, BlueZ (`bluetoothctl`), Bleak (installed by the CachyOS installer), and the upstream `vrcontroller` project. A systemd user service is optional.
+Requirements: Python 3.11+, BlueZ (`bluetoothctl`), and the dependencies in `requirements.txt`. The BLE daemon is included; a separate checkout is not required. A systemd user service is optional.
 
 The installer creates an isolated virtual environment under `~/.local/share/gearvr-control-center/.venv`; it does not install Python packages into the system interpreter.
 
@@ -82,15 +82,17 @@ GitHub Actions is configured to run these tests on pushes and pull requests to `
 
 ## Troubleshooting
 
-- If no `vrcontroller.service` exists, the dashboard tries to launch the upstream checkout directly from common folder names in your home directory. If your checkout is elsewhere, start the dashboard with `VRCONTROLLER_DIR=/full/path/to/Samsung-VR-Controller ./launch.sh`.
+- If no `vrcontroller.service` exists, the dashboard launches the daemon bundled in this repository. `VRCONTROLLER_DIR` is retained only as a fallback for older external checkouts.
 - Bluetooth scanning requires BlueZ and an active Bluetooth adapter.
 - If pairing fails, first verify the upstream project independently with `.venv/bin/python -m vrcontroller -v` from its own directory.
 - Only one application can hold the controller's BLE connection at a time.
 - If port 8766 is occupied, change the bind port in `app/server.py`.
 
-## Upstream project
+## Bundled daemon and upstream credit
 
-- [tapiau/Samsung-VR-Controller](https://github.com/tapiau/Samsung-VR-Controller) — daemon and Linux uinput integration.
+- `daemon/vrcontroller/` contains the daemon and Linux uinput integration.
+- Original project: [tapiau/Samsung-VR-Controller](https://github.com/tapiau/Samsung-VR-Controller), distributed under MIT; upstream license is preserved in `daemon/LICENSE`.
+
 - [ET-YO324 protocol notes](https://github.com/tapiau/Samsung-VR-Controller/blob/master/doc/protocol.md)
 - [Additional protocol research](https://github.com/dennisonbertram/gearvr-controller/blob/main/PROTOCOL.md)
 - [Rust decoder/transport project](https://github.com/bagobor/gearvr-controller)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gear VR Control Center — local UI and Linux integration."""
 from __future__ import annotations
-import json, math, os, re, shutil, subprocess, threading, time, urllib.request, urllib.error
+import json, math, os, re, shutil, subprocess, sys, threading, time, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -341,7 +341,10 @@ def user_service_exists():
  return result['ok'] and result['stdout'].strip() not in ('', 'not-found')
 
 def daemon_target():
- """Find the upstream checkout or installed CLI without guessing arbitrary paths."""
+ """Prefer the daemon bundled in this repository; retain external fallbacks."""
+ bundled = ROOT / 'daemon'
+ if (bundled / 'vrcontroller' / '__main__.py').is_file():
+  return [sys.executable, '-m', 'vrcontroller', '-v'], str(bundled)
  binary = shutil.which('vrcontroller')
  if binary:
   return [binary, '-v'], None
@@ -414,9 +417,9 @@ def write_json(path, data):
  path.parent.mkdir(parents=True, exist_ok=True)
  tmp=path.with_suffix(path.suffix+'.tmp'); tmp.write_text(json.dumps(data,indent=2)); tmp.replace(path)
 
-def run(args, timeout=8):
+def run(args, timeout=8, cwd=None):
  try:
-  p=subprocess.run(args, text=True, capture_output=True, timeout=timeout)
+  p=subprocess.run(args, text=True, capture_output=True, timeout=timeout, cwd=cwd)
   return {'ok':p.returncode==0,'code':p.returncode,'stdout':p.stdout[-12000:],'stderr':p.stderr[-4000:]}
  except FileNotFoundError: return {'ok':False,'code':127,'stdout':'','stderr':f'{args[0]} is not installed'}
  except subprocess.TimeoutExpired: return {'ok':False,'code':124,'stdout':'','stderr':'Command timed out'}
@@ -667,16 +670,13 @@ class Handler(BaseHTTPRequestHandler):
    elif action in ('enable','disable'):
     result=run(['systemctl','--user',action,'vrcontroller.service'],timeout=15) if user_service_exists() else {'ok':False,'stdout':'','stderr':'No vrcontroller systemd user service is installed; direct launch does not need enable/disable.'}
    elif action=='pair':
-    binary=shutil.which('vrcontroller')
-    if binary:
-     result=run([binary,'pair'],timeout=75)
+    command,cwd=daemon_target()
+    if command and cwd:
+     result=run([command[0],'-m','vrcontroller','pair'],timeout=75,cwd=cwd)
+    elif command:
+     result=run([command[0],'pair'],timeout=75)
     else:
-     command,cwd=daemon_target()
-     if command:
-      python=command[0]
-      result=run([python,'-m','vrcontroller','pair'],timeout=75)
-     else:
-      result={'ok':False,'stdout':'','stderr':'No upstream Samsung-VR-Controller checkout was found. Set VRCONTROLLER_DIR to its folder.'}
+     result={'ok':False,'stdout':'','stderr':'No bundled or installed vrcontroller daemon was found.'}
    else: self.send_json({'ok':False,'error':'Unknown action'},400); return
    self.send_json(result); return
   if path=='/api/output/emergency-stop':
