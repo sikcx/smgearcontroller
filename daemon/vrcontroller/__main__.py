@@ -1,6 +1,7 @@
 """vrcontroller [run|pair] [--config PATH] [--mac MAC] [--status-port N] [-v]"""
 import argparse
 import asyncio
+import fcntl
 import logging
 import signal
 import sys
@@ -110,6 +111,26 @@ async def run(args, cfg) -> int:
     return 0
 
 
+_instance_lock_file = None
+
+
+def acquire_instance_lock() -> bool:
+    """Prevent two daemon processes from competing for the same BLE controller."""
+    global _instance_lock_file
+    lock_dir = Path.home() / ".cache" / "vrcontroller"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    _instance_lock_file = (lock_dir / "daemon.lock").open("w")
+    try:
+        fcntl.flock(_instance_lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        _instance_lock_file.close()
+        _instance_lock_file = None
+        return False
+    _instance_lock_file.write(f"{__import__('os').getpid()}\\n")
+    _instance_lock_file.flush()
+    return True
+
+
 def cli() -> None:
     p = argparse.ArgumentParser(prog="vrcontroller", description=__doc__)
     p.add_argument("command", nargs="?", choices=("run", "pair"), default="run",
@@ -126,6 +147,9 @@ def cli() -> None:
                         format="%(asctime)s %(levelname)s %(message)s")
     if not args.verbose:
         logging.getLogger("bleak").setLevel(logging.WARNING)
+    if args.command == "run" and not acquire_instance_lock():
+        log.error("another vrcontroller daemon is already running; refusing a second BLE connection")
+        sys.exit(2)
     sys.exit(asyncio.run(main(args)))
 
 
