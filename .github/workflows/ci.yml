@@ -1,9 +1,9 @@
 name: smoke-tests
 on:
   push:
-    branches: [main]
+    branches: [main, gui-redesign]
   pull_request:
-    branches: [main]
+    branches: [main, gui-redesign]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check shell scripts
+        run: bash -n install-cachyos.sh launch.sh desktop.sh
       - name: Install test/runtime dependencies
         run: python -m pip install -r requirements.txt pytest
       - name: Run dashboard tests
