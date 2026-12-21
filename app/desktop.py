@@ -36,6 +36,10 @@ class ControlWindow(Gtk.ApplicationWindow):
                 .status-panel { padding: 8px 12px; border-radius: 8px;
                                 background-color: rgba(128,128,128,0.10); }
                 .page-shell { background-color: rgba(128,128,128,0.035); border-radius: 12px; }
+                .dashboard-card { padding: 14px; border-radius: 10px;
+                                  background-color: rgba(128,128,128,0.10); }
+                .dashboard-label { font-size: 12px; color: alpha(currentColor, 0.72); }
+                .dashboard-value { font-size: 21px; font-weight: 700; }
             """)
             Gtk.StyleContext.add_provider_for_display(self.get_display(), app.style_provider,
                                                       Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -100,6 +104,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.tabs.key_pressed)
         self.add_controller(keys)
+        self.make_dashboard_page()
         self.telemetry = Gtk.Label(label="Waiting for controller telemetry.", xalign=0,
                                    yalign=0, wrap=True, selectable=True)
         self.telemetry.set_margin_top(12)
@@ -112,6 +117,75 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.make_testing_page()
         self.connect("close-request", self.close_requested)
         self.client.start()
+
+    def make_dashboard_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Home", "Overview",
+                           "dashboard summary connection controller packets battery touchpad gyro")
+        intro = Gtk.Label(label="Your controller at a glance", xalign=0)
+        intro.add_css_class("title-2")
+        box.append(intro)
+        hint = Gtk.Label(label="Live status from the Gear VR controller daemon.",
+                         xalign=0, wrap=True)
+        hint.add_css_class("dim-label")
+        box.append(hint)
+
+        grid = Gtk.Grid(column_spacing=10, row_spacing=10)
+        grid.set_column_homogeneous(True)
+        box.append(grid)
+        self.dashboard_values = {}
+        cards = (
+            ("connection", "CONNECTION", "Checking…"),
+            ("rate", "PACKETS / SEC", "—"),
+            ("address", "CONTROLLER ADDRESS", "—"),
+            ("buttons", "BUTTONS PRESSED", "None"),
+            ("touch", "TOUCHPAD", "—"),
+            ("gyro", "GYROSCOPE", "—"),
+        )
+        for index, (key, label, initial) in enumerate(cards):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            card.add_css_class("dashboard-card")
+            caption = Gtk.Label(label=label, xalign=0)
+            caption.add_css_class("dashboard-label")
+            value = Gtk.Label(label=initial, xalign=0, wrap=True)
+            value.add_css_class("dashboard-value")
+            value.set_selectable(True)
+            card.append(caption)
+            card.append(value)
+            grid.attach(card, index % 2, index // 2, 1, 1)
+            self.dashboard_values[key] = value
+
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        actions.set_margin_top(8)
+        box.append(actions)
+        for action in ("start", "stop", "restart"):
+            button = Gtk.Button(label=action.title() + " daemon")
+            button.connect("clicked", lambda _button, name=action: self.control(name))
+            actions.append(button)
+
+        self.dashboard_hint = Gtk.Label(
+            label="Start the daemon, then wake your controller to see live readings.",
+            xalign=0, wrap=True)
+        self.dashboard_hint.add_css_class("dim-label")
+        box.append(self.dashboard_hint)
+
+    def update_dashboard(self, frame):
+        values = self.dashboard_values
+        state = str(frame.get("state", "unknown")).replace("_", " ").title()
+        values["connection"].set_text(state)
+        values["rate"].set_text(f"{frame.get('rate', 0)}")
+        values["address"].set_text(frame.get("address") or "—")
+        values["buttons"].set_text(", ".join(frame.get("buttons") or []) or "None")
+        touch = frame.get("touch")
+        values["touch"].set_text(f"{touch[0]}, {touch[1]}" if touch else "Inactive")
+        imu = (frame.get("imu") or [{}])[-1]
+        gyro = imu.get("gyro")
+        values["gyro"].set_text(", ".join(f"{axis.upper()} {gyro[i]:.1f}"
+                                            for i, axis in enumerate("xyz"))
+                                 if gyro and len(gyro) >= 3 else "Waiting for data")
+        self.dashboard_hint.set_text(
+            "Live readings are updating." if state.casefold() == "connected"
+            else "Daemon is running; wake or reconnect the controller.")
 
     def make_testing_page(self):
         page, box = self.page()
@@ -400,6 +474,8 @@ class ControlWindow(Gtk.ApplicationWindow):
         if not self.closing:
             self.notice.set_text("Daemon unavailable · " + error)
             self.telemetry.set_text("Waiting for controller telemetry.")
+            self.dashboard_values["connection"].set_text("Unavailable")
+            self.dashboard_hint.set_text(error)
             self.last_frame = None
             if self.live_test:
                 self.live_test.update({"state": "unavailable"})
@@ -414,6 +490,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         if self.closing or not frame:
             return False
         self.last_frame = frame
+        self.update_dashboard(frame)
         if self.live_test and self.live_test.ended is None:
             self.live_test.update(frame)
             if not self.live_test.interrupted and all(self.live_test.results()["checks"].values()):
