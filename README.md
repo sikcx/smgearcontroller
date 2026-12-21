@@ -37,6 +37,7 @@ The dashboard includes:
 - Editable dashboard mapping profiles stored locally; applying them to the upstream daemon is not yet wired.
 - System diagnostics for Python, Bleak, Bluetooth CLI, `/dev/uinput` availability and daemon reachability.
 - Bounded in-memory telemetry history (up to 600 packets), packet-rate/uptime statistics, a live gyro trend chart and button-transition timeline.
+- Native session monitor with bounded capture and clipboard export to JSON or CSV; exports omit Bluetooth addresses and clearly label raw sensor values.
 - Browser-side JSON/CSV telemetry capture export for protocol debugging.
 - Live raw touchpad-byte position preview, BLE session uptime and packet throughput.
 - Full JSON backup/restore for dashboard settings, profiles, calibration references and daemon TOML config.
