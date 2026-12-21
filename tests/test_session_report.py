@@ -61,6 +61,21 @@ class SessionReportTests(unittest.TestCase):
         self.assertEqual(summary["sensors_raw_counts"]["gyro"]["x"]["max"], 5)
         self.assertEqual(summary["sensors_raw_counts"]["gyro"]["x"]["mean"], 3)
 
+    def test_summary_records_observed_button_edges(self):
+        from app.session_report import summarize_samples
+        summary = summarize_samples([
+            {"timestamp": 1.0, "buttons": []},
+            {"timestamp": 1.1, "buttons": ["trigger"]},
+            {"timestamp": 1.2, "buttons": ["trigger", "home"]},
+            {"timestamp": 1.3, "buttons": ["home"]},
+            {"timestamp": 1.4, "buttons": []},
+        ])
+        events = summary["observed_button_events"]
+        self.assertEqual(
+            [(event["button"], event["event"]) for event in events],
+            [("trigger", "pressed"), ("home", "pressed"),
+             ("trigger", "released"), ("home", "released")])
+
     def test_summary_handles_empty_or_invalid_timestamps(self):
         from app.session_report import summarize_samples
         summary = summarize_samples([
