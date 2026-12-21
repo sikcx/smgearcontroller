@@ -304,6 +304,11 @@ class ControlWindow(Gtk.ApplicationWindow):
                 ("battery", "Battery")):
             value = Gtk.Label(label="Waiting for telemetry", xalign=1)
             self.session_summary[key] = self.row(box, label, value)
+        self.connection_event_label = Gtk.Label(label="Waiting for connection event", xalign=1, wrap=True)
+        self.row(box, "Last connection event", self.connection_event_label)
+        reset_connection = Gtk.Button(label="Reset connection statistics")
+        reset_connection.connect("clicked", self.reset_connection_history)
+        box.append(reset_connection)
         self.session_button_readout = Gtk.Label(label="Button activity: —", xalign=0, wrap=True)
         box.append(self.session_button_readout)
         self.session_sensor_bars = {}
@@ -334,8 +339,15 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.session_export_note.add_css_class("dim-label")
         box.append(self.session_export_note)
 
+    def reset_connection_history(self, _button):
+        history = self.connection_history.reset()
+        self.dashboard_values["disconnects"].set_text("0")
+        self.connection_event_label.set_text(history["last_reason"])
+        self.action_label.set_text("Connection statistics reset.")
+
     def update_session_monitor(self, frame):
         now = time.monotonic()
+        self.connection_event_label.set_text(self.connection_history.snapshot(now)["last_reason"])
         self.session_history.append(now)
         self.session_packets += 1
         imu = (frame.get("imu") or [{}])[-1]
@@ -960,6 +972,7 @@ class ControlWindow(Gtk.ApplicationWindow):
             history = self.connection_history.stream_error(error)
             self.dashboard_values["uptime"].set_text("Offline")
             self.dashboard_values["disconnects"].set_text(str(history["disconnects"]))
+            self.connection_event_label.set_text(history["last_reason"])
             self.status_panel.remove_css_class("connected")
             self.status_panel.add_css_class("disconnected")
             self.status_icon.set_from_icon_name("network-offline-symbolic")
