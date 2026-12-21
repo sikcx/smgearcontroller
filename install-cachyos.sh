@@ -27,9 +27,10 @@ cp -a app web daemon assets requirements.txt launch.sh desktop.sh gearvr-control
 build_commit="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 build_branch="$(git branch --show-current 2>/dev/null || echo unknown)"
 installed_at="$(date -u +'%Y-%m-%d %H:%M UTC')"
-printf '{"commit":"%s","branch":"%s","installed":"%s"}\n' \
-  "$build_commit" "$build_branch" "$installed_at" \
-  > "$HOME/.local/share/gearvr-control-center/build-info.json"
+app_version="$(PYTHONPATH="$install_dir" python3 -c 'from app.version import VERSION; print(VERSION)')"
+printf '{"version":"%s","commit":"%s","branch":"%s","installed":"%s"}\n' \
+  "$app_version" "$build_commit" "$build_branch" "$installed_at" \
+  > "$install_dir/build-info.json"
 python3 -m venv "$HOME/.local/share/gearvr-control-center/.venv"
 "$install_dir/.venv/bin/pip" install -r "$install_dir/requirements.txt"
 sudo systemctl enable --now bluetooth
