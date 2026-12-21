@@ -3,6 +3,8 @@ import json
 import os
 import sys
 import threading
+import time
+from collections import deque
 
 try:
     import gi
@@ -93,6 +95,10 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.closing = False
         self.last_frame = None
         self.live_test = None
+        self.session_history = deque(maxlen=128)
+        self.session_packets = 0
+        self.session_button_counts = {}
+        self.session_previous_buttons = set()
         self.client = DesktopClient(self.queue_frame, self.queue_error)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -166,6 +172,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         page, box = self.page()
         box.append(self.telemetry)
         self.tabs.add_page(page, "Controller", "Live telemetry", "status sensors accelerometer gyro battery")
+        self.make_session_page()
         self.make_air_page()
         self.make_input_page()
         self.make_testing_page()
@@ -241,6 +248,76 @@ class ControlWindow(Gtk.ApplicationWindow):
                   "The Classic keeps the original Gear VR Control Center appearance.",
             xalign=0, wrap=True))
         self.apply_theme(current)
+
+
+    def make_session_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Controller", "Session monitor",
+                           "packet timing jitter button activity sensor history live rate")
+        box.append(Gtk.Label(
+            label="Live read-only session statistics from the existing controller stream.",
+            xalign=0, wrap=True))
+        self.session_summary = {}
+        for key, label in (
+                ("packets", "Packets observed"),
+                ("interval", "Average packet interval"),
+                ("jitter", "Timing variation"),
+                ("buttons", "Button presses this session"),
+                ("battery", "Battery")):
+            value = Gtk.Label(label="Waiting for telemetry", xalign=1)
+            self.session_summary[key] = self.row(box, label, value)
+        self.session_button_readout = Gtk.Label(label="Button activity: —", xalign=0, wrap=True)
+        box.append(self.session_button_readout)
+        self.session_sensor_bars = {}
+        for key, label in (("gyro_x", "Gyroscope X"), ("gyro_y", "Gyroscope Y"),
+                           ("gyro_z", "Gyroscope Z"), ("accel_x", "Accelerometer X"),
+                           ("accel_y", "Accelerometer Y"), ("accel_z", "Accelerometer Z")):
+            bar = Gtk.ProgressBar(show_text=True)
+            self.session_sensor_bars[key] = self.row(box, label, bar)
+        self.session_note = Gtk.Label(
+            label="Sensor values are raw controller counts, not calibrated physical units.",
+            xalign=0, wrap=True)
+        self.session_note.add_css_class("dim-label")
+        box.append(self.session_note)
+
+    def update_session_monitor(self, frame):
+        now = time.monotonic()
+        self.session_history.append(now)
+        self.session_packets += 1
+        buttons = set(frame.get("buttons") or [])
+        for name in buttons - self.session_previous_buttons:
+            self.session_button_counts[name] = self.session_button_counts.get(name, 0) + 1
+        self.session_previous_buttons = buttons
+        intervals = [(b - a) * 1000 for a, b in
+                     zip(self.session_history, list(self.session_history)[1:]) if b > a]
+        self.session_summary["packets"].set_text(str(self.session_packets))
+        if intervals:
+            average = sum(intervals) / len(intervals)
+            variance = sum((value - average) ** 2 for value in intervals) / len(intervals)
+            self.session_summary["interval"].set_text(f"{average:.1f} ms")
+            self.session_summary["jitter"].set_text(f"{variance ** 0.5:.1f} ms")
+        self.session_summary["buttons"].set_text(str(sum(self.session_button_counts.values())))
+        battery = frame.get("battery")
+        self.session_summary["battery"].set_text(
+            f"{battery}%" if isinstance(battery, (int, float)) and 0 <= battery <= 100
+            else "Not reported by daemon")
+        self.session_button_readout.set_text(
+            "Button activity: " + (" · ".join(
+                f"{name} {count}" for name, count in sorted(self.session_button_counts.items()))
+                or "No presses observed"))
+        sample = (frame.get("imu") or [{}])[-1]
+        for axis, index in zip("xyz", range(3)):
+            for prefix, field in (("gyro", "gyro"), ("accel", "accel")):
+                values = sample.get(field)
+                bar = self.session_sensor_bars[f"{prefix}_{axis}"]
+                if isinstance(values, (list, tuple)) and len(values) >= 3:
+                    value = float(values[index])
+                    fraction = max(0.0, min(1.0, (value + 32768.0) / 65535.0))
+                    bar.set_fraction(fraction)
+                    bar.set_text(f"{value:.0f}")
+                else:
+                    bar.set_fraction(0.0)
+                    bar.set_text("—")
 
     def make_dashboard_page(self):
         page, box = self.page()
@@ -651,6 +728,7 @@ class ControlWindow(Gtk.ApplicationWindow):
             return False
         self.last_frame = frame
         self.update_dashboard(frame)
+        self.update_session_monitor(frame)
         if self.live_test and self.live_test.ended is None:
             self.live_test.update(frame)
             if not self.live_test.interrupted and all(self.live_test.results()["checks"].values()):
