@@ -39,6 +39,8 @@ The dashboard includes:
 - Bounded in-memory telemetry history (up to 600 packets), packet-rate/uptime statistics, a live gyro trend chart and button-transition timeline.
 - Native session monitor with bounded capture and clipboard export to JSON or CSV; JSON includes per-axis raw sensor statistics, sampled update timing summaries, observed button press/release edges and data-quality checks for invalid, duplicate or out-of-order timestamps and long desktop-update pauses; exports omit Bluetooth addresses.
 - Desktop connection-session tracking with live connection uptime, observed disconnect counts, last connection event/reason and a reset control; stream errors end the active session and are shown as offline events.
+- Air Mouse live X/Y/Z gyro meters, current motion magnitude, reset-to-default controls and the existing independent sensitivity/axis presets.
+- Touchpad live coordinate visualizer with a short movement trail, pointer-feel presets, one-click defaults reset, and slow/normal/fast scrolling presets.
 - Browser-side JSON/CSV telemetry capture export for protocol debugging.
 - Live raw touchpad-byte position preview, BLE session uptime and packet throughput.
 - Full JSON backup/restore for dashboard settings, profiles, calibration references and daemon TOML config.
