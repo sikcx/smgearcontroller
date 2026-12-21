@@ -801,10 +801,48 @@ class Handler(BaseHTTPRequestHandler):
    VR_CFG.mkdir(parents=True,exist_ok=True); CONFIG_TOML.write_text(content); self.send_json({'ok':True,'path':str(CONFIG_TOML)}); return
   self.send_error(404)
 
+def _watch_daemon_lifecycle(server):
+ """Keep the dashboard and controller daemon as one supervised service."""
+ while True:
+  time.sleep(1)
+  if user_service_exists():
+   alive=run(['systemctl','--user','is-active','--quiet','vrcontroller.service'])['ok']
+  else:
+   with daemon_lock:
+    alive=daemon_process is not None and daemon_process.poll() is None
+  if not alive:
+   print('vrcontroller stopped; shutting down the control centre.',flush=True)
+   server.shutdown()
+   return
+
+
+def _terminate_dashboard(signum, frame):
+ raise SystemExit(128 + signum)
+
+
 if __name__=='__main__':
+ import signal
  server=ThreadingHTTPServer(('127.0.0.1',8766),Handler)
  print('Gear VR Control Center: http://127.0.0.1:8766')
+ signal.signal(signal.SIGTERM,_terminate_dashboard)
+ signal.signal(signal.SIGINT,_terminate_dashboard)
  try:
-  import webbrowser; threading.Timer(.7,lambda:webbrowser.open('http://127.0.0.1:8766')).start()
- except Exception: pass
- server.serve_forever()
+  # Start both halves together. The daemon waits safely if the controller is
+  # not paired or powered on yet.
+  started=start_daemon()
+  if not started['ok']:
+   raise RuntimeError(started.get('stderr') or 'Could not start vrcontroller')
+  threading.Thread(target=_watch_daemon_lifecycle,args=(server,),
+                   name='service-lifecycle',daemon=True).start()
+  try:
+   import webbrowser
+   threading.Timer(.7,lambda:webbrowser.open('http://127.0.0.1:8766')).start()
+  except Exception:
+   pass
+  server.serve_forever()
+ except KeyboardInterrupt:
+  pass
+ finally:
+  # Stopping either half always tears down the other half as well.
+  stop_daemon()
+  server.server_close()
