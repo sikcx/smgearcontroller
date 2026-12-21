@@ -47,6 +47,12 @@ def summarize_samples(samples):
                   and math.isfinite(item["timestamp"])]
     timestamps.sort()
     intervals = [(b - a) * 1000 for a, b in zip(timestamps, timestamps[1:]) if b > a]
+    input_timestamps = [item["timestamp"] for item in cleaned
+                        if isinstance(item["timestamp"], (int, float))
+                        and math.isfinite(item["timestamp"])]
+    backwards = sum(1 for a, b in zip(input_timestamps, input_timestamps[1:]) if b < a)
+    duplicates = sum(1 for a, b in zip(input_timestamps, input_timestamps[1:]) if b == a)
+    long_pauses = [gap for gap in intervals if gap > 1000]
     button_events = []
     previous_buttons = set()
     for item in cleaned:
@@ -84,6 +90,16 @@ def summarize_samples(samples):
             "count": len(intervals),
             "mean": round(sum(intervals) / len(intervals), 3) if intervals else None,
             "max": round(max(intervals), 3) if intervals else None,
+        },
+        "data_quality": {
+            "samples_total": len(cleaned),
+            "timestamps_valid": len(input_timestamps),
+            "timestamps_invalid": len(cleaned) - len(input_timestamps),
+            "out_of_order_timestamp_steps": backwards,
+            "duplicate_timestamp_steps": duplicates,
+            "desktop_update_pauses_over_1s": len(long_pauses),
+            "longest_desktop_update_pause_ms": round(max(long_pauses), 3) if long_pauses else None,
+            "note": "These checks describe retained desktop samples only. A pause or timestamp anomaly is not proof of BLE packet loss.",
         },
         "sensors_raw_counts": sensor_stats,
         "observed_button_events": button_events,
