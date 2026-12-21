@@ -130,3 +130,5 @@ The JSON session export includes a summary calculated from the retained desktop 
 - The existing button-edge totals and observed/retained sample counts.
 
 These are descriptive raw-count statistics. Intervals measure the coalesced desktop status stream, not individual BLE packet timing; a long interval is not proof of packet loss. Sensor units and axis orientation remain unverified.
+
+The JSON summary also reconstructs observed button press/release edges from the retained status samples. These are only transitions visible in the coalesced stream; very short presses can be absent and the list is not a lossless hardware event log.
