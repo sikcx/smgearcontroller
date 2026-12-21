@@ -90,6 +90,35 @@ async def main(args) -> int:
 
 
 async def run(args, cfg) -> int:
+    class StartingStatus:
+        """Provide status while the controller is being located."""
+        daemon = None
+        state = "starting"
+
+        def snapshot(self):
+            if self.daemon is not None:
+                return self.daemon.snapshot()
+            return {"state": self.state, "address": None, "battery": None,
+                    "rate": 0, "packet": None, "events": [], "config": {}}
+
+    status = StartingStatus()
+    server = None
+    if args.status_port:
+        try:
+            server = await StatusServer(status, port=args.status_port).start()
+        except OSError as e:
+            log.error("cannot start status server on port %d: %s", args.status_port, e)
+            return 1
+    try:
+        status.state = "waiting for controller"
+        return await run_controller(args, cfg, status)
+    finally:
+        if server is not None:
+            server.close()
+            await server.wait_closed()
+
+
+async def run_controller(args, cfg, status) -> int:
     if args.mac:
         address, path = args.mac.upper(), protocol.bluez_path(args.mac)
     else:
@@ -101,12 +130,7 @@ async def run(args, cfg) -> int:
         log.error("cannot create uinput device (%s); is /dev/uinput writable? see README", e)
         return 1
 
-    if args.status_port:
-        try:
-            await StatusServer(daemon, port=args.status_port).start()
-        except OSError as e:
-            log.warning("status page disabled: cannot listen on port %d (%s)", args.status_port, e)
-
+    status.daemon = daemon
     await daemon.run()
     return 0
 

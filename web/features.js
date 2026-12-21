@@ -7,7 +7,7 @@ async function persistExtraSettings(){const r=await fetch('/api/settings',{metho
 async function loadCalibration(){try{const r=await fetch('/api/calibration');byId('calSaved').textContent=JSON.stringify(await r.json(),null,2)}catch(e){byId('calSaved').textContent=e.message}}
 async function runCalibration(){const samples=[];byId('calProgress').textContent='Capturing';byId('calMessage').textContent='Hold the controller still. Collecting raw samples…';try{for(let i=0;i<20;i++){const r=await fetch('/api/upstream/telemetry');const d=await r.json();const s=d.telemetry?.samples?.[0];if(s)samples.push(s);byId('calProgress').textContent=Math.round((i+1)*5)+'%';await new Promise(resolve=>setTimeout(resolve,250))}if(samples.length<3)throw Error('No usable samples. Connect over Bluetooth and wait for notifications.');const r=await fetch('/api/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({samples})});const d=await r.json();if(!r.ok)throw Error(d.error||'Calibration failed');byId('calSaved').textContent=JSON.stringify(d.calibration,null,2);byId('calProgress').textContent='Saved';byId('calMessage').textContent=samples.length+' samples averaged. Offsets are reference-only.'}catch(e){byId('calProgress').textContent='Failed';byId('calMessage').textContent=e.message}}
 async function calibrateGyro(){
- const samples=[];byId('airStatus').textContent='Calibrating for 5 seconds — place the controller on a stable surface and don't touch it…';
+ const samples=[];byId('airStatus').textContent="Calibrating for 5 seconds — place the controller on a stable surface and don't touch it…";
  const end=Date.now()+5000;
  try{
   while(Date.now()<end){

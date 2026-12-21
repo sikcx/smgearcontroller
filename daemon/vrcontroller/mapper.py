@@ -62,20 +62,27 @@ class Mapper:
 
     def _buttons(self, pressed: frozenset[str], events: list[Event]) -> None:
         modifier = self.config.scroll_modifier
+        # Keep shared output codes down until their last physical owner lifts.
+        old_codes = {code for name in self.buttons if name != modifier
+                     for code in self.config.buttons[name]}
+        new_codes = {code for name in pressed if name != modifier
+                     for code in self.config.buttons[name]}
         for name in sorted(pressed - self.buttons):
             if name == modifier:
                 self.modifier_held = True
                 self.modifier_travel = 0.0
                 self.modifier_slid = False
             else:
-                self._press(self.config.buttons[name], events)
+                self._press(tuple(code for code in self.config.buttons[name]
+                                  if code not in old_codes), events)
         for name in sorted(self.buttons - pressed):
             if name == modifier:
                 if self.modifier_held and not self.modifier_slid:
                     self._tap(self.config.buttons[name], events)
                 self.modifier_held = False
             else:
-                self._release(self.config.buttons[name], events)
+                self._release(tuple(code for code in self.config.buttons[name]
+                                    if code not in new_codes), events)
         self.buttons = pressed
 
     def _press(self, codes: tuple[int, ...], events: list[Event]) -> None:
@@ -91,6 +98,7 @@ class Mapper:
                 events.append((e.EV_KEY, code, 0))
 
     def _tap(self, codes: tuple[int, ...], events: list[Event]) -> None:
+        codes = tuple(code for code in codes if code not in self.held)
         if not codes:
             return
         self._press(codes, events)

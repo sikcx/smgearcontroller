@@ -169,3 +169,19 @@ def test_capabilities_cover_configured_keys():
     caps = m.capabilities()
     assert {e.KEY_LEFTCTRL, e.KEY_C, e.BTN_LEFT, e.KEY_BACK} <= set(caps[e.EV_KEY])
     assert e.REL_WHEEL_HI_RES in caps[e.EV_REL]
+
+
+def test_shared_key_remains_held_until_last_button_releases():
+    m = Mapper(cfg({"buttons": {"trigger": "BTN_LEFT", "click": "BTN_LEFT"}}))
+    assert keys(m.feed(pkt(None, "trigger"))) == [(e.BTN_LEFT, 1)]
+    assert keys(m.feed(pkt(None, "trigger", "click"))) == []
+    assert keys(m.feed(pkt(None, "click"))) == []
+    assert keys(m.feed(pkt())) == [(e.BTN_LEFT, 0)]
+
+
+def test_shared_key_handoff_and_disconnect():
+    m = Mapper(cfg({"buttons": {"trigger": "KEY_A", "click": "KEY_A"}}))
+    m.feed(pkt(None, "trigger"))
+    assert keys(m.feed(pkt(None, "click"))) == []
+    assert keys(m.release_all()) == [(e.KEY_A, 0)]
+    assert keys(m.release_all()) == []

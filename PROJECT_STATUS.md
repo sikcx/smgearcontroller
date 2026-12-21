@@ -1,5 +1,21 @@
 # Project status
 
+## Current dashboard supervision
+
+The dashboard tracks ownership of its daemon and leaves existing external
+daemons and named user services under their original owners. Dashboard-owned
+processes use a transient user service when available, with a local supervisor
+as fallback. The dashboard stays available after a crash, retries owned
+processes up to three times, and reports supervision state in the overview.
+External status failures never trigger a restart or stop of the external process.
+
+Run both offline suites with `python -m unittest discover -s tests -v` and
+`PYTHONPATH=daemon python -m pytest daemon/tests -q` after installing the
+runtime dependencies and pytest. Systemd integration and physical input
+release still require validation on the target Linux desktop.
+
+## Earlier implementation notes
+
 Target: Samsung Gear VR Controller **ET-YO324 / SM-R324**, CachyOS Linux.
 
 ## Bundled daemon telemetry integration
@@ -15,7 +31,7 @@ The repository contains a Python localhost dashboard, a responsive web interface
 ### Implemented in this repository
 
 - Responsive dark-violet GUI with overview, Bluetooth, sensor-status, input-reference, calibration, air-mouse, gamepad, profiles, daemon-config and logs pages.
-- Daemon controls: start/stop/restart through an installed systemd user service, with direct-process fallback when no service exists; enable/disable requires a service.
+- Daemon controls: start/stop/restart dashboard-owned processes. Existing named services remain externally managed; enable/disable requires a service.
 - Upstream pairing command.
 - Passive BLE discovery via Bleak, including RSSI, advertised service UUIDs and likely-controller matching; `bluetoothctl` fallback remains available.
 - Explicit opt-in BLE GATT connection and notification subscription to the documented data characteristic; no vendor writes or stream-start commands are sent.

@@ -2,6 +2,7 @@
 """Gear VR Control Center — local UI and Linux integration."""
 from __future__ import annotations
 import json, math, os, re, shutil, subprocess, sys, threading, time, urllib.request, urllib.error
+import fcntl, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -24,9 +25,13 @@ CALIBRATION = CFG/'calibration.json'
 CONFIG_TOML = VR_CFG/'config.toml'
 lock = threading.Lock()
 scan_cache = {'items': [], 'updated': 0, 'scanning': False}
-daemon_lock = threading.Lock()
+daemon_lock = threading.RLock()
 daemon_process = None
-daemon_external = False
+daemon_owner = "none"  # none, dashboard, external, external-service
+daemon_unit = None
+supervision = {'state':'starting','restart_attempts':0,'last_error':None,
+               'next_retry':None,'healthy_since':None}
+MAX_DAEMON_RESTARTS = 3
 DAEMON_LOG = CFG/'vrcontroller.log'
 
 # Read the upstream daemon's existing SSE stream. Never open a second BLE connection.
@@ -38,6 +43,9 @@ upstream_last_seen = 0.0
 upstream_connected_at = None
 upstream_packet_count = 0
 upstream_last_raw = None
+output_lock = threading.RLock()
+reader_stop = threading.Event()
+TELEMETRY_TIMEOUT = 5.0
 gyro_output_lock = threading.Lock()
 gyro_output = {'active':False,'available':None,'error':None,'device':None}
 gyro_device = None
@@ -289,9 +297,46 @@ def _gyro_output_update(snapshot):
     except Exception: pass
     gyro_device=None
 
+def release_virtual_inputs():
+ """Release dashboard-owned outputs even if one device fails during cleanup."""
+ global keyboard_device, keyboard_active_keys, keyboard_toggled_keys, keyboard_previous_buttons
+ global keyboard_down_at, keyboard_last_tap, keyboard_long_fired, keyboard_last_repeat
+ global gyro_device, gyro_active_buttons, gyro_previous_buttons, gyro_last_timestamp
+ global gyro_smooth, gyro_remainder
+ with output_lock:
+  with keyboard_lock:
+   if keyboard_device is not None:
+    try:
+     from evdev import ecodes
+     for code in keyboard_active_keys | keyboard_toggled_keys:
+      keyboard_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+     keyboard_device.syn()
+    except Exception as exc: print(f'Keyboard release failed: {exc}',file=sys.stderr)
+    finally:
+     try: keyboard_device.close()
+     except Exception: pass
+   keyboard_device=None; keyboard_active_keys=set(); keyboard_toggled_keys=set()
+   keyboard_previous_buttons=set(); keyboard_down_at.clear(); keyboard_last_tap.clear()
+   keyboard_long_fired.clear(); keyboard_last_repeat.clear()
+  with gyro_output_lock:
+   if gyro_device is not None:
+    try:
+     from evdev import ecodes
+     for code in gyro_active_buttons:
+      gyro_device.write(ecodes.EV_KEY,getattr(ecodes,code),0)
+     gyro_device.syn()
+    except Exception as exc: print(f'Mouse release failed: {exc}',file=sys.stderr)
+    finally:
+     try: gyro_device.close()
+     except Exception: pass
+   gyro_device=None; gyro_active_buttons=set(); gyro_previous_buttons=set()
+   gyro_last_timestamp=None; gyro_smooth=[0.0,0.0]; gyro_remainder=[0.0,0.0]
+   gyro_output.update(active=False,device=None)
+
 def _upstream_reader():
  global upstream_last_seen, upstream_connected_at, upstream_packet_count, upstream_last_raw
- while True:
+ last_change=0.0
+ while not reader_stop.is_set():
   try:
    req=urllib.request.Request('http://127.0.0.1:8765/events',headers={'Accept':'text/event-stream','Cache-Control':'no-cache'})
    with urllib.request.urlopen(req,timeout=10) as response:
@@ -300,8 +345,14 @@ def _upstream_reader():
      snap=json.loads(line[5:].strip().decode('utf-8'))
      now=time.time()
      raw=(snap.get('packet') or {}).get('raw')
-     _gyro_output_update(snap)
-     _keyboard_output_update(snap)
+     if reader_stop.is_set(): break
+     if raw and raw!=upstream_last_raw: last_change=time.monotonic()
+     with output_lock:
+      if reader_stop.is_set(): break
+      if snap.get('state')=='connected' and raw and time.monotonic()-last_change<=TELEMETRY_TIMEOUT:
+       _gyro_output_update(snap)
+       _keyboard_output_update(snap)
+      else: release_virtual_inputs()
      with upstream_lock:
       previous_state=upstream_cache.get('state')
       if snap.get('state')=='connected' and previous_state!='connected': upstream_connected_at=now
@@ -313,7 +364,10 @@ def _upstream_reader():
        upstream_history.append({'at':now,'telemetry':upstream_normalise(snap)})
        if len(upstream_history)>600: del upstream_history[:-600]
   except Exception:
-   time.sleep(1)
+   release_virtual_inputs()
+  finally:
+   release_virtual_inputs()
+  reader_stop.wait(1)
 
 def ensure_upstream_reader():
  global upstream_started
@@ -370,76 +424,123 @@ def daemon_status_available():
   return False
 
 
+def existing_service_active():
+ """An existing named service is always owned by its service manager."""
+ result=run(['systemctl','--user','show','vrcontroller.service','-p','ActiveState','--value'])
+ return result['ok'] and result['stdout'].strip() in ('active','activating','reloading','deactivating')
+
+
+def daemon_lock_held():
+ """Check the bundled daemon's instance lock without changing its contents."""
+ try:
+  with (Path.home()/'.cache'/'vrcontroller'/'daemon.lock').open('r') as lockfile:
+   try: fcntl.flock(lockfile.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+   except BlockingIOError: return True
+   fcntl.flock(lockfile.fileno(),fcntl.LOCK_UN)
+ except OSError:
+  pass
+ return False
+
+
 def start_daemon():
- global daemon_process, daemon_external
- # Reuse an already-running daemon instead of creating another BLE connection.
- if daemon_status_available():
-  daemon_external = True
-  return {'ok':True,'stdout':'Reusing the existing vrcontroller daemon on port 8765.','stderr':''}
- if user_service_exists():
-  return run(['systemctl','--user','start','vrcontroller.service'],timeout=15)
+ global daemon_process, daemon_owner, daemon_unit
  with daemon_lock:
-  if daemon_process is not None and daemon_process.poll() is None:
-   return {'ok':True,'stdout':'vrcontroller is already running (started by this dashboard).','stderr':''}
-  command, cwd = daemon_target()
+  if daemon_owner != 'none':
+   return {'ok':True,'stdout':f'Daemon already tracked as {daemon_owner}.','stderr':''}
+  if existing_service_active():
+   daemon_owner='external-service'
+   return {'ok':True,'stdout':'Using existing systemd service.','stderr':''}
+  if daemon_status_available() or daemon_lock_held():
+   daemon_owner='external'
+   return {'ok':True,'stdout':'Using existing external daemon.','stderr':''}
+  command,cwd=daemon_target()
   if not command:
-   return {'ok':False,'stdout':'','stderr':(
-    'No vrcontroller systemd user service or upstream checkout was found. '
-    'Set VRCONTROLLER_DIR to the Samsung-VR-Controller folder, or install the vrcontroller command.')}
+   return {'ok':False,'stdout':'','stderr':'No controller daemon executable found.'}
+  supervisor=[sys.executable,str(ROOT/'app'/'daemon_supervisor.py'),*command]
+  unit=None
+  # Use a uniquely named transient service when a user manager is available.
+  manager=run(['systemctl','--user','show','-p','Version','--value'])
+  if manager['ok'] and shutil.which('systemd-run'):
+   unit='gearvr-dashboard-'+uuid.uuid4().hex+'.service'
+   supervisor=['systemd-run','--user','--quiet','--wait','--pipe','--collect',
+               '--unit='+unit,'--property=KillMode=control-group',
+               '--working-directory='+str(cwd or ROOT),*supervisor]
   try:
    DAEMON_LOG.parent.mkdir(parents=True,exist_ok=True)
-   log = DAEMON_LOG.open('ab')
-   daemon_process = subprocess.Popen(command,cwd=cwd,stdin=subprocess.DEVNULL,
-                                      stdout=log,stderr=subprocess.STDOUT,
-                                      start_new_session=True)
+   with DAEMON_LOG.open('ab') as log:
+    process=subprocess.Popen(supervisor,cwd=cwd,stdin=subprocess.PIPE,
+                             stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+   daemon_process=process
+   daemon_unit=unit
+   daemon_owner='dashboard'
    time.sleep(0.35)
-   if daemon_process.poll() is not None:
-    return {'ok':False,'stdout':'','stderr':f'vrcontroller exited during startup. Check {DAEMON_LOG}'}
-   return {'ok':True,'stdout':f'Started vrcontroller directly (PID {daemon_process.pid}). Log: {DAEMON_LOG}','stderr':''}
+   if process.poll() is not None:
+    stop_daemon()
+    return {'ok':False,'stdout':'','stderr':f'Daemon supervisor exited. Check {DAEMON_LOG}'}
+   return {'ok':True,'stdout':f'Started dashboard-owned supervisor (PID {process.pid}).','stderr':''}
   except Exception as exc:
    return {'ok':False,'stdout':'','stderr':str(exc)}
 
+
 def stop_daemon():
- """Stop only the daemon instance started/managed by this dashboard."""
- global daemon_process, daemon_external
- if daemon_external:
-  daemon_external = False
-  return {'ok':True,'stdout':'Left the pre-existing vrcontroller daemon running.','stderr':''}
- if user_service_exists():
-  result=run(['systemctl','--user','stop','vrcontroller.service'],timeout=15)
-  if not result['ok']:
-   return result
-  # systemd may take a moment to finish its stop job.
-  deadline=time.monotonic()+5
-  while time.monotonic()<deadline:
-   active=run(['systemctl','--user','is-active','--quiet','vrcontroller.service'])
-   if not active['ok']:
-    return {'ok':True,'stdout':'Stopped vrcontroller.service.','stderr':''}
-   time.sleep(0.1)
-  return {'ok':False,'stdout':result.get('stdout',''),'stderr':'vrcontroller.service did not stop within 5 seconds.'}
+ """Stop only a dashboard-owned supervisor and its daemon."""
+ global daemon_process, daemon_owner, daemon_unit
  with daemon_lock:
-  if daemon_process is None:
-   return {'ok':True,'stdout':'No dashboard-managed daemon process to stop.','stderr':''}
+  if daemon_owner != 'dashboard':
+   if daemon_owner != 'none':
+    return {'ok':False,'stdout':'','stderr':'External daemon left running. Stop it through its owner.'}
+   return {'ok':True,'stdout':'No dashboard-owned daemon is running.','stderr':''}
   process=daemon_process
-  if process.poll() is not None:
-   daemon_process=None
-   return {'ok':True,'stdout':'Dashboard-managed daemon was already stopped.','stderr':''}
-  # start_new_session=True gives the daemon its own process group. Stop the
-  # whole group so worker children cannot leave port 8765 running.
+  unit=daemon_unit
   try:
-   os.killpg(process.pid, __import__('signal').SIGTERM)
-  except ProcessLookupError:
-   pass
-  try:
-   process.wait(timeout=5)
-  except subprocess.TimeoutExpired:
-   try: os.killpg(process.pid, __import__('signal').SIGKILL)
-   except ProcessLookupError: pass
-   try: process.wait(timeout=3)
-   except subprocess.TimeoutExpired:
-    return {'ok':False,'stdout':'','stderr':'vrcontroller process group refused to stop.'}
+   if process is not None:
+    if process.stdin:
+     try: process.stdin.close()
+     except OSError: pass
+    try: process.wait(timeout=7)
+    except subprocess.TimeoutExpired:
+     if unit:
+      result=run(['systemctl','--user','stop',unit],timeout=10)
+      if not result['ok']:
+       return result
+     else:
+      try: os.killpg(process.pid, __import__('signal').SIGTERM)
+      except ProcessLookupError: pass
+     try: process.wait(timeout=3)
+     except subprocess.TimeoutExpired:
+      if unit:
+       return {'ok':False,'stdout':'','stderr':'Transient service did not stop.'}
+      try: os.killpg(process.pid, __import__('signal').SIGKILL)
+      except ProcessLookupError: pass
+      process.wait(timeout=3)
+  except (OSError,subprocess.TimeoutExpired) as exc:
+   return {'ok':False,'stdout':'','stderr':str(exc)}
   daemon_process=None
-  return {'ok':True,'stdout':'Stopped dashboard-managed vrcontroller process group.','stderr':''}
+  daemon_unit=None
+  daemon_owner='none'
+  return {'ok':True,'stdout':'Stopped dashboard-owned daemon.','stderr':''}
+
+
+def control_daemon(action):
+ """Serialize manual controls with the recovery loop."""
+ with daemon_lock:
+  if action == 'stop':
+   result=stop_daemon()
+   if result['ok']:
+    supervision.update(state='stopped',next_retry=None,healthy_since=None,
+                       restart_attempts=0,last_error=None)
+   return result
+  if action == 'restart':
+   stopped=stop_daemon()
+   if not stopped['ok']: return stopped
+  result=start_daemon()
+  if result['ok']:
+   supervision.update(state='starting',next_retry=None,healthy_since=None,
+                      restart_attempts=0,last_error=None)
+  else:
+   supervision.update(state='failed',next_retry=None,last_error=result.get('stderr'))
+  return result
+
 
 DEFAULTS = {
  'active_profile':'Default', 'sensitivity':1.0, 'deadzone':0.08, 'invert_x':False,
@@ -468,20 +569,27 @@ def run(args, timeout=8, cwd=None):
  except subprocess.TimeoutExpired: return {'ok':False,'code':124,'stdout':'','stderr':'Command timed out'}
 
 def status():
- svc=run(['systemctl','--user','is-active','vrcontroller.service'])
- managed = daemon_process is not None and daemon_process.poll() is None
- if not user_service_exists(): svc={'ok':managed,'stdout':'running (dashboard)' if managed else 'not installed','stderr':''}
+ with daemon_lock:
+  owner=daemon_owner
+  health=dict(supervision)
+  health.pop('healthy_since',None)
+  retry=health.pop('next_retry',None)
+  health['retry_in_seconds']=max(0,round(retry-time.monotonic(),1)) if retry else None
+ svc={'stdout':{'dashboard':'running (dashboard)','external':'external daemon',
+                'external-service':'external systemd service','none':'unmanaged'}[owner]}
  try:
   req=urllib.request.Request('http://127.0.0.1:8765/',headers={'User-Agent':'GearVR-Control-Center/1.0'})
   with urllib.request.urlopen(req,timeout=1.5) as r:
    page=r.read(300000).decode('utf-8','replace')
   upstream=upstream_status()
   connected=upstream.get('state')=='connected'
-  return {'service':svc['stdout'].strip() or 'unknown','daemon_reachable':True,'connected_hint':connected,
+  return {'service':svc['stdout'].strip() or 'unknown','owner':owner,'supervision':health,
+          'daemon_reachable':True,'connected_hint':connected,
           'upstream_state':upstream.get('state'),'upstream_address':upstream.get('address'),'upstream_rate':upstream.get('rate',0),
           'status_url':'http://127.0.0.1:8765/','status_excerpt':re.sub(r'<[^>]+>',' ',page)[:5000]}
  except Exception as e:
-  return {'service':svc['stdout'].strip() or 'unknown','daemon_reachable':False,'connected_hint':False,
+  return {'service':svc['stdout'].strip() or 'unknown','owner':owner,'supervision':health,
+          'daemon_reachable':False,'connected_hint':False,
           'status_url':'http://127.0.0.1:8765/','status_excerpt':str(e)}
 
 def scan_worker():
@@ -705,11 +813,7 @@ class Handler(BaseHTTPRequestHandler):
    action=data.get('action')
    cmds={'start','stop','restart','enable','disable','pair'}
    if action not in cmds: self.send_json({'ok':False,'error':'Unknown action'},400); return
-   if action=='start': result=start_daemon()
-   elif action=='stop': result=stop_daemon()
-   elif action=='restart':
-    stopped=stop_daemon()
-    result=start_daemon() if stopped['ok'] or 'No dashboard-managed' in stopped.get('stderr','') else stopped
+   if action in ('start','stop','restart'): result=control_daemon(action)
    elif action in ('enable','disable'):
     result=run(['systemctl','--user',action,'vrcontroller.service'],timeout=15) if user_service_exists() else {'ok':False,'stdout':'','stderr':'No vrcontroller systemd user service is installed; direct launch does not need enable/disable.'}
    elif action=='pair':
@@ -844,27 +948,70 @@ class Handler(BaseHTTPRequestHandler):
    VR_CFG.mkdir(parents=True,exist_ok=True); CONFIG_TOML.write_text(content); self.send_json({'ok':True,'path':str(CONFIG_TOML)}); return
   self.send_error(404)
 
-def _watch_daemon_lifecycle(server):
- """Keep the dashboard and controller daemon as one supervised service."""
- while True:
-  time.sleep(1)
-  if daemon_external:
-   alive=daemon_status_available()
-  elif user_service_exists():
-   alive=run(['systemctl','--user','is-active','--quiet','vrcontroller.service'])['ok']
-  else:
-   with daemon_lock:
-    alive=daemon_process is not None and daemon_process.poll() is None
-   if not alive:
-    alive=daemon_status_available()
-  if not alive:
-   print('vrcontroller stopped; shutting down the control centre.',flush=True)
-   server.shutdown()
+def supervise_daemon_once(now=None):
+ """Monitor process ownership and retry dashboard-owned failures with a limit."""
+ now=time.monotonic() if now is None else now
+ with daemon_lock:
+  health=supervision
+  if daemon_owner in ('external','external-service'):
+   if daemon_status_available():
+    health.update(state='running',last_error=None,healthy_since=now)
+    health['status_failures']=0
+   else:
+    failures=health.get('status_failures',0)+1
+    health.update(state='unavailable' if failures>=5 else 'checking',
+                  status_failures=failures,last_error='External status endpoint unavailable.')
    return
+  if daemon_owner == 'dashboard' and daemon_process is not None and daemon_process.poll() is None:
+   if health.get('healthy_since') is None:
+    health['healthy_since']=now
+   elif now-health['healthy_since']>=60:
+    health['restart_attempts']=0
+   health.update(state='running',next_retry=None)
+   return
+  if daemon_owner == 'dashboard':
+   release_virtual_inputs()
+   stopped=stop_daemon()
+   health.update(last_error='Dashboard-owned daemon exited.',healthy_since=None)
+   if not stopped['ok']:
+    health.update(state='failed',next_retry=None,last_error=stopped['stderr'])
+    return
+   if health['restart_attempts']>=MAX_DAEMON_RESTARTS:
+    health.update(state='failed',next_retry=None)
+   else:
+    health.update(state='recovering',next_retry=now+2**health['restart_attempts'])
+   return
+  if health['state'] == 'recovering' and now >= health['next_retry']:
+   health['restart_attempts']+=1
+   started=start_daemon()
+   if started['ok']:
+    health.update(state='starting',next_retry=None,healthy_since=None,last_error=None)
+   else:
+    attempts=health['restart_attempts']
+    health.update(last_error=started.get('stderr') or 'Daemon startup failed.',
+                  state='failed' if attempts>=MAX_DAEMON_RESTARTS else 'recovering',
+                  next_retry=None if attempts>=MAX_DAEMON_RESTARTS else now+2**attempts)
+  elif daemon_owner == 'none' and health['state'] not in ('recovering','failed'):
+   health.update(state='stopped',next_retry=None,healthy_since=None)
+
+
+def _watch_daemon_lifecycle(server):
+ """Keep the dashboard available while supervision reports or recovers failures."""
+ while not reader_stop.wait(1):
+  supervise_daemon_once()
 
 
 def _terminate_dashboard(signum, frame):
  raise SystemExit(128 + signum)
+
+
+def shutdown_dashboard(server):
+ """Stop output and owned processes before closing the HTTP listener."""
+ reader_stop.set()
+ release_virtual_inputs()
+ result=stop_daemon()
+ server.server_close()
+ return result
 
 
 if __name__=='__main__':
@@ -878,7 +1025,8 @@ if __name__=='__main__':
   # not paired or powered on yet.
   started=start_daemon()
   if not started['ok']:
-   raise RuntimeError(started.get('stderr') or 'Could not start vrcontroller')
+   supervision.update(state='failed',last_error=started.get('stderr') or 'Daemon startup failed.')
+  ensure_upstream_reader()
   threading.Thread(target=_watch_daemon_lifecycle,args=(server,),
                    name='service-lifecycle',daemon=True).start()
   try:
@@ -890,6 +1038,4 @@ if __name__=='__main__':
  except KeyboardInterrupt:
   pass
  finally:
-  # Stopping either half always tears down the other half as well.
-  stop_daemon()
-  server.server_close()
+  shutdown_dashboard(server)

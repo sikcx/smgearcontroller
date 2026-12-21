@@ -24,7 +24,7 @@ The dashboard includes:
 
 ## What currently works
 
-- Start and stop the bundled daemon directly, or use an existing systemd user service when installed. Enable/disable autostart is available only when a systemd user service exists.
+- Start and stop dashboard-owned daemons. Existing daemons and systemd user services remain under their original owner's control. Enable/disable autostart requires an installed user service.
 - Invoke the bundled `vrcontroller pair` command.
 - Scan nearby BLE devices with Bleak, show RSSI/service UUID metadata, and flag likely ET-YO324 matches using its documented service UUID/name hints.
 - Explicitly connect to a selected BLE device, subscribe to the documented data characteristic, and display decoded notification snapshots through a local API. This is passive: the app sends no GATT writes or stream-start commands.
@@ -42,7 +42,7 @@ The dashboard includes:
 - The 60-byte decoder is provisional and has not been checked against real controller captures.
 - Structured raw notification fields are shown when packets arrive; physical sensor units and touchpad coordinate packing remain unverified.
 - Calibration stores averaged raw accelerometer/gyroscope reference offsets; it does not alter the upstream daemon's sensor stream.
-- Gyro controls currently provide a unitless preview only. Gamepad page monitors physical button states but does not create a virtual device.
+- The optional gyro air mouse emits relative pointer events through Linux uinput. It uses raw gyro samples with configurable tuning and calibration offsets. The gamepad page monitors button states and stores preferences without creating a virtual gamepad.
 - Gyro pointer output is an early hardware-dependent implementation; raw sensor scale and axis orientation still need physical tuning. Virtual gamepad, live mapping application and SteamVR/OpenXR integration are not implemented.
 - Telemetry history is memory-only and resets when the BLE session reconnects or the dashboard process restarts.
 - No physical-controller end-to-end test has been completed for this repository. Sensor scales, timestamp semantics and touchpad coordinate packing remain unverified.
@@ -68,7 +68,9 @@ Or run from the project directory:
 ./launch.sh
 ```
 
-The dashboard opens at `http://127.0.0.1:8766`; the daemon status endpoint remains on `http://127.0.0.1:8765`. They are supervised as one service: launching the dashboard starts the daemon, stopping the daemon also shuts down the dashboard, and stopping the dashboard terminates the daemon. The dashboard binds to localhost only and should not be exposed to a LAN or public network.
+The dashboard opens at `http://127.0.0.1:8766`; the daemon status endpoint is at `http://127.0.0.1:8765`. The dashboard starts a supervised daemon when none is already running. A user systemd manager is used for a uniquely named transient service when available. Otherwise the dashboard uses a local supervisor. Closing the dashboard stops its own daemon and releases its virtual inputs. An existing external daemon or named service stays running and must be controlled by its owner.
+
+The dashboard stays available after a daemon crash. It retries dashboard-owned processes up to three times with increasing delays, then reports failure in the overview. Use Start daemon to retry manually. External status failures are reported without restarting or stopping the external process. The dashboard binds to localhost only.
 
 ## Tests
 
@@ -76,13 +78,14 @@ Run the offline smoke tests with:
 
 ```bash
 python -m unittest discover -s tests -v
+PYTHONPATH=daemon python -m pytest daemon/tests -q
 ```
 
-GitHub Actions is configured to run these tests on pushes and pull requests to `main`.
+Install the runtime requirements and `pytest` in your virtual environment to run both suites. GitHub Actions runs both suites on pushes and pull requests to `main`.
 
 ## Troubleshooting
 
-- If no `vrcontroller.service` exists, the dashboard launches the daemon bundled in this repository. `VRCONTROLLER_DIR` is retained only as a fallback for older external checkouts.
+- Check the overview for ownership, supervision state, retry count and the last error. Stop or restart an external service through its original owner.
 - Bluetooth scanning requires BlueZ and an active Bluetooth adapter.
 - If pairing fails, first verify the upstream project independently with `.venv/bin/python -m vrcontroller -v` from its own directory.
 - Only one application can hold the controller's BLE connection at a time.
