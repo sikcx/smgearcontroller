@@ -34,6 +34,10 @@ class Navigation(Gtk.Box):
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_vexpand(True)
         sidebar.append(scroll)
+        sidebar_heading = Gtk.Label(label="WORKSPACE", xalign=0)
+        sidebar_heading.add_css_class("section-eyebrow")
+        sidebar_heading.set_margin_start(8)
+        sidebar.append(sidebar_heading)
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.add_css_class("navigation-sidebar")
         scroll.set_child(self.list)
@@ -59,8 +63,8 @@ class Navigation(Gtk.Box):
         if category not in self.groups:
             heading = Gtk.ListBoxRow(selectable=False, activatable=False)
             label = Gtk.Label(label=category, xalign=0)
-            label.add_css_class("heading")
-            label.set_margin_top(12)
+            label.add_css_class("section-eyebrow")
+            label.set_margin_top(16)
             label.set_margin_start(8)
             label.set_margin_bottom(4)
             heading.set_child(label)
@@ -68,11 +72,29 @@ class Navigation(Gtk.Box):
             self.groups[category] = heading
         index = len(self.entries)
         row = Gtk.ListBoxRow()
+        item = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        item.set_margin_top(7)
+        item.set_margin_bottom(7)
+        item.set_margin_start(8)
+        item.set_margin_end(6)
+        icon_names = {
+            "Overview": "view-grid-symbolic",
+            "Live telemetry": "utilities-system-monitor-symbolic",
+            "Sensitivity": "input-mouse-symbolic",
+            "Axes & calibration": "preferences-system-symbolic",
+            "Touchpad": "input-mouse-symbolic",
+            "Scrolling": "go-down-symbolic",
+            "Button mapping": "input-gaming-symbolic",
+            "Live input test": "applications-science-symbolic",
+            "Offline self-tests": "check-round-outline-symbolic",
+        }
+        icon = Gtk.Image.new_from_icon_name(icon_names.get(title, "preferences-other-symbolic"))
+        icon.add_css_class("navigation-icon")
+        item.append(icon)
         label = Gtk.Label(label=title, xalign=0)
-        label.set_margin_start(20)
-        label.set_margin_top(7)
-        label.set_margin_bottom(7)
-        row.set_child(label)
+        label.set_hexpand(True)
+        item.append(label)
+        row.set_child(item)
         row.page_index = index
         self.list.append(row)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
