@@ -39,6 +39,16 @@ class ConnectionHistory:
         self.last_reason = str(reason)[:240]
         return self.snapshot(now)
 
+    def reset(self, now=None):
+        """Clear counters while preserving the currently observed connection."""
+        now = self.clock() if now is None else float(now)
+        self.disconnects = 0
+        self.last_change = now
+        self.last_reason = "Statistics reset"
+        if self.connected:
+            self.connected_since = now
+        return self.snapshot(now)
+
     def snapshot(self, now=None):
         now = self.clock() if now is None else float(now)
         uptime = max(0.0, now - self.connected_since) if self.connected_since is not None else 0.0
