@@ -3,6 +3,9 @@ name = "gearvr-motion"
 version = "0.1.0"
 edition = "2021"
 
+[lib]
+crate-type = ["rlib", "cdylib"]
+
 [profile.release]
 opt-level = 3
 
@@ -15,6 +18,8 @@ bluer = { version = "0.17", features = ["bluetoothd"] }
 futures-util = "0.3"
 evdev = "0.13"
 fs2 = "0.4"
+dbus = "0.9"
+dbus-crossroads = "0.5"
 libc = "0.2"
 axum = "0.8"
 gtk4 = { version = "0.10", features = ["v4_8"], optional = true }
@@ -22,6 +27,7 @@ gtk4 = { version = "0.10", features = ["v4_8"], optional = true }
 [features]
 default = ["desktop"]
 desktop = ["dep:gtk4"]
+openvr-driver = []
 
 [[bin]]
 name = "gearvr-motion"
@@ -46,3 +52,7 @@ path = "src/web.rs"
 
 [profile.dev]
 debug = 0
+
+[[bin]]
+name = "gearvr-tray"
+path = "src/tray.rs"

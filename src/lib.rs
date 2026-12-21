@@ -1,10 +1,17 @@
 //! Shared controller processing, configuration and diagnostics.
 pub mod diagnostics;
+pub mod game_profiles;
+pub mod gestures;
 pub mod input;
 pub mod keyboard;
+#[cfg(feature = "openvr-driver")]
+pub mod openvr;
+pub mod orientation;
 pub mod presets;
+pub mod radial;
 pub mod runtime;
 pub mod timing;
+pub mod vr;
 const MAX_DT: f64 = 0.012;
 const MAX_RATE: f64 = 2500.0;
 const SCALE: f64 = 0.00122179161;

@@ -100,6 +100,18 @@ pub fn load_profile(name: &str) -> Result<Config, String> {
     cfg.validate()?;
     Ok(cfg)
 }
+/// Save settings and ask the running Rust daemon to apply them at a packet boundary.
+pub fn activate(cfg: &Config) -> Result<String, String> {
+    save(cfg)?;
+    match status() {
+        Some(s) if s["implementation"] == "gearvr-rust" => {
+            request("POST", "/reload", None)?;
+            Ok("Saved. Live settings are queued for the running daemon.".into())
+        }
+        Some(_) => Ok("Saved. Restart the external daemon to apply.".into()),
+        None => Ok("Saved. Settings will apply when the daemon starts.".into()),
+    }
+}
 /// Read the Python application's settings without changing them.
 pub fn import_legacy() -> Result<Config, String> {
     if config_path().exists() {

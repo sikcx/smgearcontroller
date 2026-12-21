@@ -10,26 +10,26 @@ pre{white-space:pre-wrap}button{cursor:pointer}
 <section><h2>Controller</h2>
 <button onclick="control('start')">Start</button><button onclick="control('stop')">Stop</button>
 <button onclick="control('restart')">Restart</button><pre id="status">Loading…</pre></section>
-<section><h2>Settings</h2><p>Edit JSON and save. Restart to apply.</p>
+<section><h2>Settings</h2><p>Edit JSON and save. Input settings apply live; controller address changes require a restart.</p>
 <textarea id="settings" spellcheck="false"></textarea><button onclick="save()">Save settings</button></section>
 <section><h2>Profiles</h2><input id="profile" placeholder="Profile name">
 <button onclick="profile('save')">Save current settings</button>
 <button onclick="profile('load')">Load profile</button><pre id="profiles"></pre></section>
 <section><h2>Telemetry recorder</h2><button onclick="record('start')">Start</button>
-<button onclick="record('stop')">Stop</button><button onclick="download()">Export JSON</button></section>
+<button onclick="record('stop')">Stop</button><button onclick="record('replay')">Simulate replay</button><button onclick="download()">Export JSON</button></section>
 <section><h2>Daemon logs</h2><button onclick="logs()">Refresh logs</button><pre id="logs"></pre></section>
 <p id="message" role="status"></p>
 <script>
 const el=id=>document.getElementById(id);
 async function request(path, options){const r=await fetch(path,options);if(!r.ok)throw Error(await r.text());return r.json()}
 async function control(action){try{el('message').textContent=(await request('/api/control/'+action,{method:'POST'})).message}catch(e){el('message').textContent=e.message}}
-async function save(){try{await request('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(JSON.parse(el('settings').value))});el('message').textContent='Saved. Restart to apply.'}catch(e){el('message').textContent=e.message}}
+async function save(){try{await request('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(JSON.parse(el('settings').value))});el('message').textContent='Settings saved.'}catch(e){el('message').textContent=e.message}}
 async function refresh(){try{const s=await request('/api/status');el('status').textContent=JSON.stringify(s,null,2)}catch(e){el('status').textContent=e.message}}
-async function record(action){try{await request('/api/recorder/'+action,{method:'POST'});el('message').textContent='Recording '+action+' requested'}catch(e){el('message').textContent=e.message}}
+async function record(action){try{const result=await request('/api/recorder/'+action,{method:'POST'});el('message').textContent=action==='replay'?JSON.stringify(result):'Recording '+action+' requested'}catch(e){el('message').textContent=e.message}}
 async function download(){try{const data=await request('/api/recorder');const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='gearvr-recording.json';a.click();URL.revokeObjectURL(url)}catch(e){el('message').textContent=e.message}}
 async function logs(){try{const r=await fetch('/api/logs');el('logs').textContent=await r.text()}catch(e){el('logs').textContent=e.message}}
 async function profiles(){try{el('profiles').textContent=Object.keys(await request('/api/profiles')).join('\n')}catch(e){el('profiles').textContent=e.message}}
-async function profile(action){try{await request('/api/profiles/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(el('profile').value)});if(action==='load'){el('settings').value=JSON.stringify(await request('/api/settings'),null,2)}el('message').textContent='Profile '+action+' complete. Restart daemon to apply.';profiles()}catch(e){el('message').textContent=e.message}}
+async function profile(action){try{await request('/api/profiles/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(el('profile').value)});if(action==='load'){el('settings').value=JSON.stringify(await request('/api/settings'),null,2)}el('message').textContent='Profile '+action+' complete.';profiles()}catch(e){el('message').textContent=e.message}}
 profiles();
 request('/api/settings').then(s=>el('settings').value=JSON.stringify(s,null,2)).catch(e=>el('message').textContent=e.message);
 refresh();setInterval(refresh,1000);

@@ -490,6 +490,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "bluer",
+ "dbus",
+ "dbus-crossroads",
  "evdev",
  "fs2",
  "futures-util",

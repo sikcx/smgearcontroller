@@ -46,6 +46,10 @@ pub fn make(name: &str, mut config: Config) -> Result<Config, String> {
     };
     config.buttons_enabled = true;
     config.keyboard_enabled = false;
+    config.gyro_clutch_enabled = false;
+    config.radial_enabled = false;
+    config.gestures_enabled = false;
+    config.steamvr_enabled = false;
     config.gyro_enabled = gyro;
     config.touchpad = true;
     config.scroll = true;

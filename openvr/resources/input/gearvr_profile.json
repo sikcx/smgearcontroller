@@ -1,0 +1,14 @@
+{
+  "jsonid": "input_profile",
+  "controller_type": "gearvr",
+  "device_class": "TrackedDeviceClass_Controller",
+  "input_bindingui_mode": "controller_handed",
+  "input_source": {
+    "/input/trigger": {"type":"trigger", "click":true, "value":true},
+    "/input/grip": {"type":"button", "click":true},
+    "/input/application_menu": {"type":"button", "click":true},
+    "/input/trackpad": {"type":"trackpad", "click":true, "touch":true, "x":true, "y":true},
+    "/input/a": {"type":"button", "click":true},
+    "/input/b": {"type":"button", "click":true}
+  }
+}

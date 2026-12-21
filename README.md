@@ -22,6 +22,8 @@ running. The optional browser dashboard can be launched with `./launch.sh`.
 On CachyOS, `bash install-cachyos.sh` builds and installs the binaries and
 desktop entry for the current user.
 
-See [Rust setup, migration and testing](docs/RUST.md) for details. Physical
-controller validation and some legacy dashboard features remain outstanding.
-See the [roadmap](docs/ROADMAP.md) for one-controller and SteamVR plans.
+See [Rust setup, migration and testing](docs/RUST.md) for details. The desktop includes gyro clutch, radial actions, gestures, live and per-game
+profiles, calibration, replay and optional tray controls. An experimental
+[OpenVR driver](docs/RUST.md#steamvr-experimental-driver) provides one
+orientation-only controller. Hardware and SteamVR validation remain outstanding.
+See the [roadmap](docs/ROADMAP.md) for next steps.

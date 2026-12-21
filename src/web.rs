@@ -20,8 +20,10 @@ async fn settings() -> Result<Json<Config>, (StatusCode, String)> {
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 async fn save(Json(config): Json<Config>) -> Result<Json<Value>, (StatusCode, String)> {
-    runtime::save(&config)
-        .map(|_| Json(json!({"ok":true})))
+    tokio::task::spawn_blocking(move || runtime::activate(&config))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map(|message| Json(json!({"ok":true,"message":message})))
         .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 async fn recorder() -> Result<Json<Value>, (StatusCode, String)> {
@@ -33,6 +35,7 @@ async fn record_action(
     match action.as_str() {
         "start" => proxy("POST", "/recorder/start").await,
         "stop" => proxy("POST", "/recorder/stop").await,
+        "replay" => proxy("POST", "/recorder/replay").await,
         _ => Err((StatusCode::BAD_REQUEST, "Unknown recorder action".into())),
     }
 }
@@ -62,10 +65,13 @@ async fn profile_save(Json(name): Json<String>) -> Result<Json<Value>, (StatusCo
         .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 async fn profile_load(Json(name): Json<String>) -> Result<Json<Value>, (StatusCode, String)> {
-    runtime::load_profile(&name)
-        .and_then(|cfg| runtime::save(&cfg))
-        .map(|_| Json(json!({"ok":true})))
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+    tokio::task::spawn_blocking(move || {
+        runtime::load_profile(&name).and_then(|cfg| runtime::activate(&cfg))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map(|message| Json(json!({"ok":true,"message":message})))
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 async fn action(
     State(_): State<()>,

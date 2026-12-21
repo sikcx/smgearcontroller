@@ -90,6 +90,21 @@ pub struct Config {
     pub keyboard_enabled: bool,
     pub keyboard_bindings: BTreeMap<String, String>,
     pub keyboard_behavior: BTreeMap<String, String>,
+    pub gyro_clutch_enabled: bool,
+    pub gyro_clutch_button: String,
+    pub radial_enabled: bool,
+    pub radial_button: String,
+    pub radial_threshold: f64,
+    pub radial_actions: [String; 8],
+    pub gestures_enabled: bool,
+    pub gesture_button: String,
+    pub gesture_actions: BTreeMap<String, String>,
+    pub steamvr_enabled: bool,
+    pub vr_layer_enabled: bool,
+    pub vr_layer_button: String,
+    pub vr_layer_actions: BTreeMap<String, String>,
+    pub vr_recenter_button: String,
+    pub game_profiles: BTreeMap<String, String>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -148,6 +163,47 @@ impl Default for Config {
                 .map(|(k, v)| (k.into(), v.into()))
                 .collect(),
             keyboard_behavior: BTreeMap::new(),
+            gyro_clutch_enabled: false,
+            gyro_clutch_button: "vol_up".into(),
+            radial_enabled: false,
+            radial_button: "home".into(),
+            radial_threshold: 25.,
+            radial_actions: [
+                "KEY_ESC",
+                "KEY_VOLUMEUP",
+                "KEY_RIGHT",
+                "KEY_PLAYPAUSE",
+                "KEY_VOLUMEDOWN",
+                "KEY_PREVIOUSSONG",
+                "KEY_LEFT",
+                "KEY_NEXTSONG",
+            ]
+            .map(str::to_owned),
+            gestures_enabled: false,
+            gesture_button: "vol_down".into(),
+            gesture_actions: crate::gestures::ACTIONS
+                .into_iter()
+                .zip([
+                    "KEY_LEFT",
+                    "KEY_RIGHT",
+                    "KEY_UP",
+                    "KEY_DOWN",
+                    "KEY_ENTER",
+                    "KEY_PAGEUP",
+                    "KEY_PAGEDOWN",
+                    "KEY_ESC",
+                ])
+                .map(|(name, action)| (name.into(), action.into()))
+                .collect(),
+            steamvr_enabled: false,
+            vr_layer_enabled: false,
+            vr_layer_button: "home".into(),
+            vr_layer_actions: crate::vr::DEFAULT_LAYER_ACTIONS
+                .into_iter()
+                .map(|(button, action)| (button.into(), action.into()))
+                .collect(),
+            vr_recenter_button: "vol_down".into(),
+            game_profiles: BTreeMap::new(),
         }
     }
 }
@@ -168,6 +224,7 @@ impl Config {
             (self.gyro_deadzone, 0., 80.),
             (self.gyro_curve, 0.5, 2.5),
             (self.gyro_max_speed, 100., 6000.),
+            (self.radial_threshold, 10., 150.),
         ] {
             if !(lo..=hi).contains(&v) {
                 return Err(format!("setting outside {lo}..{hi}"));
@@ -204,6 +261,57 @@ impl Config {
             {
                 return Err("invalid gyro mouse button mapping".into());
             }
+        }
+        if !BUTTONS.contains(&self.gyro_clutch_button.as_str())
+            || !BUTTONS.contains(&self.radial_button.as_str())
+            || (self.gyro_clutch_enabled
+                && self.radial_enabled
+                && self.gyro_clutch_button == self.radial_button)
+            || (self.radial_enabled && self.radial_button == self.scroll_modifier && self.scroll)
+        {
+            return Err("Choose distinct clutch, radial and scroll buttons".into());
+        }
+        for action in &self.radial_actions {
+            parse_keys(action)?;
+        }
+        if !BUTTONS.contains(&self.gesture_button.as_str())
+            || !BUTTONS.contains(&self.vr_layer_button.as_str())
+            || (self.gestures_enabled
+                && ((self.radial_enabled && self.gesture_button == self.radial_button)
+                    || (self.gyro_enabled
+                        && self.gyro_clutch_enabled
+                        && self.gesture_button == self.gyro_clutch_button)
+                    || (self.scroll && self.gesture_button == self.scroll_modifier)))
+        {
+            return Err("Choose distinct gesture, clutch, radial and scroll buttons".into());
+        }
+        for name in crate::gestures::ACTIONS {
+            parse_keys(
+                self.gesture_actions
+                    .get(name)
+                    .ok_or("missing gesture action")?,
+            )?;
+        }
+        if self.game_profiles.iter().any(|(process, profile)| {
+            process.is_empty()
+                || process.len() > 15
+                || process.contains('/')
+                || profile.trim().is_empty()
+                || profile.len() > 48
+        }) {
+            return Err(
+                "Game rules need a Linux process name (1–15 bytes) and a profile name".into(),
+            );
+        }
+        if !BUTTONS.contains(&self.vr_recenter_button.as_str())
+            || (self.vr_layer_enabled && self.vr_layer_button == self.vr_recenter_button)
+            || BUTTONS.iter().any(|button| {
+                self.vr_layer_actions
+                    .get(*button)
+                    .is_none_or(|a| !crate::vr::ACTIONS.contains(&a.as_str()))
+            })
+        {
+            return Err("Invalid VR layer action or recenter button".into());
         }
         Ok(())
     }
@@ -246,8 +354,17 @@ pub struct Mapper {
     modifier_down: bool,
     modifier_slid: bool,
     motion: crate::Motion,
+    radial: crate::radial::Radial,
+    clutch_active: bool,
+    gestures: crate::gestures::Gestures,
 }
 impl Mapper {
+    pub fn radial_status(&self) -> (bool, Option<usize>) {
+        (self.radial.active(), self.radial.selected())
+    }
+    pub fn clutch_active(&self) -> bool {
+        self.clutch_active
+    }
     pub fn release(&mut self) -> Vec<Event> {
         let events = self
             .held
@@ -259,7 +376,54 @@ impl Mapper {
     }
     pub fn feed(&mut self, p: &Packet, c: &Config) -> Vec<Event> {
         let mut out = Vec::new();
-        let modifier = c.touchpad && c.scroll && p.buttons.contains(&c.scroll_modifier);
+        let menu_held = c.radial_enabled && p.buttons.contains(&c.radial_button);
+        let gesture_held = c.gestures_enabled && p.buttons.contains(&c.gesture_button);
+        for action in self.gestures.update(gesture_held, p) {
+            if let Some(keys) = c
+                .gesture_actions
+                .get(action)
+                .and_then(|s| parse_keys(s).ok())
+            {
+                let keys: Vec<_> = keys
+                    .into_iter()
+                    .filter(|k| !self.held.contains(&k.0))
+                    .collect();
+                for key in &keys {
+                    out.push(InputEvent::new(EventType::KEY.0, key.0, 1));
+                }
+                if !keys.is_empty() {
+                    out.push(InputEvent::new(0, 0, 0));
+                }
+                for key in keys.iter().rev() {
+                    out.push(InputEvent::new(EventType::KEY.0, key.0, 0));
+                }
+            }
+        }
+        let selected = self.radial.update(menu_held, p.touch, c.radial_threshold);
+        if !menu_held {
+            if let Some(index) = selected {
+                if let Ok(keys) = parse_keys(&c.radial_actions[index]) {
+                    let keys: Vec<_> = keys
+                        .into_iter()
+                        .filter(|k| !self.held.contains(&k.0))
+                        .collect();
+                    for key in &keys {
+                        out.push(InputEvent::new(EventType::KEY.0, key.0, 1));
+                    }
+                    if !keys.is_empty() {
+                        out.push(InputEvent::new(0, 0, 0));
+                    }
+                    for key in keys.iter().rev() {
+                        out.push(InputEvent::new(EventType::KEY.0, key.0, 0));
+                    }
+                }
+            }
+        }
+        let modifier = !menu_held
+            && !c.consumes(&c.scroll_modifier)
+            && c.touchpad
+            && c.scroll
+            && p.buttons.contains(&c.scroll_modifier);
         if modifier && !self.modifier_down {
             self.modifier_travel = 0.;
             self.modifier_slid = false;
@@ -267,6 +431,9 @@ impl Mapper {
         let mut desired = BTreeSet::new();
         if c.buttons_enabled {
             for b in &p.buttons {
+                if c.consumes(b) {
+                    continue;
+                }
                 if modifier && b == &c.scroll_modifier {
                     continue;
                 }
@@ -277,6 +444,9 @@ impl Mapper {
         }
         if c.gyro_enabled {
             for button in &p.buttons {
+                if c.consumes(button) {
+                    continue;
+                }
                 if let Some(code) = c
                     .gyro_mouse_buttons
                     .get(button)
@@ -309,7 +479,11 @@ impl Mapper {
             out.push(InputEvent::new(EventType::KEY.0, k, 0));
         }
         self.held = desired;
-        let touch = if c.touchpad { p.touch } else { None };
+        let touch = if c.touchpad && !menu_held && !gesture_held {
+            p.touch
+        } else {
+            None
+        };
         match (self.touch, touch, self.smooth) {
             (Some(prev), Some(pos), Some(old)) => {
                 let distance =
@@ -383,7 +557,10 @@ impl Mapper {
             }
         }
         self.touch = touch;
-        if c.gyro_enabled {
+        self.clutch_active = c.gyro_enabled
+            && (!c.gyro_clutch_enabled || p.buttons.contains(&c.gyro_clutch_button))
+            && !menu_held;
+        if self.clutch_active {
             let samples: Vec<_> = p.imu.iter().map(|s| (s.t, s.gyro)).collect();
             let [x, y] = self.motion.update(&samples, &c.motion_settings());
             if x != 0 {
@@ -464,5 +641,40 @@ mod tests {
         c.mappings
             .insert("trigger".into(), "KEY_DOES_NOT_EXIST".into());
         assert!(c.validate().is_err());
+    }
+    #[test]
+    fn clutch_only_moves_while_held_and_resets() {
+        let c = Config {
+            gyro_enabled: true,
+            gyro_clutch_enabled: true,
+            gyro_clutch_button: "home".into(),
+            ..Config::default()
+        };
+        let mut m = Mapper::default();
+        m.feed(&packet(&[], None), &c);
+        assert!(!m.clutch_active());
+        m.feed(&packet(&["home"], None), &c);
+        assert!(m.clutch_active());
+        m.feed(&packet(&[], None), &c);
+        assert!(!m.clutch_active());
+        m.release();
+        assert!(!m.clutch_active());
+    }
+    #[test]
+    fn radial_action_only_fires_on_release() {
+        let c = Config {
+            radial_enabled: true,
+            radial_button: "click".into(),
+            ..Config::default()
+        };
+        let mut m = Mapper::default();
+        assert!(m.feed(&packet(&["click"], Some([100, 100])), &c).is_empty());
+        assert!(m.feed(&packet(&["click"], Some([140, 100])), &c).is_empty());
+        assert_eq!(m.radial_status(), (true, Some(2)));
+        assert!(!m.feed(&packet(&[], None), &c).is_empty());
+        m.feed(&packet(&["click"], Some([100, 100])), &c);
+        m.feed(&packet(&["click"], Some([100, 60])), &c);
+        m.release();
+        assert!(m.feed(&packet(&[], None), &c).is_empty());
     }
 }

@@ -10,9 +10,7 @@ fn main() {
             .and_then(|c| runtime::save_profile(name, &c))
             .map(|_| "Profile saved".into())
     } else if action == "profile-load" {
-        runtime::load_profile(name)
-            .and_then(|c| runtime::save(&c))
-            .map(|_| "Profile loaded; restart daemon and UI".into())
+        runtime::load_profile(name).and_then(|c| runtime::activate(&c))
     } else if action == "import-legacy" {
         gearvr_motion::runtime::import_legacy()
             .and_then(|cfg| gearvr_motion::runtime::save(&cfg))
