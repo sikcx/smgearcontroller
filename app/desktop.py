@@ -52,7 +52,6 @@ class ControlWindow(Gtk.ApplicationWindow):
                 .dashboard-hero-copy { color: alpha(currentColor, 0.72); }
                 .dashboard-hero-icon { color: @accent_color; }
                 .dashboard-card { transition: background-color 150ms ease; }
-                .dashboard-card { transition: background-color 150ms ease; }
                 .dashboard-card:hover { background-color: alpha(@accent_color, 0.09); }
                 .dashboard-card-icon { color: @accent_color; }
                 .page-shell { background-color: alpha(currentColor, 0.025);
