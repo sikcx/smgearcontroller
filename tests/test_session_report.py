@@ -91,6 +91,32 @@ class SessionReportTests(unittest.TestCase):
         self.assertEqual(rows[0]["gyro_x"], "")
         self.assertEqual(rows[0]["touch_y"], "")
 
+    def test_summary_reports_retained_sample_data_quality(self):
+        from app.session_report import summarize_samples
+        summary = summarize_samples([
+            {"timestamp": 2.0, "gyro": [1, 2, 3]},
+            {"timestamp": 2.0, "gyro": [1, 2, 3]},
+            {"timestamp": 1.5, "gyro": [1, 2, 3]},
+            {"timestamp": 3.0, "gyro": [1, 2, 3]},
+            {"timestamp": float("nan")},
+        ])
+        quality = summary["data_quality"]
+        self.assertEqual(quality["samples_total"], 5)
+        self.assertEqual(quality["timestamps_valid"], 4)
+        self.assertEqual(quality["timestamps_invalid"], 1)
+        self.assertEqual(quality["out_of_order_timestamp_steps"], 1)
+        self.assertEqual(quality["duplicate_timestamp_steps"], 1)
+        self.assertEqual(quality["desktop_update_pauses_over_1s"], 0)
+
+    def test_summary_flags_long_desktop_update_pause_without_calling_it_packet_loss(self):
+        from app.session_report import summarize_samples
+        quality = summarize_samples([
+            {"timestamp": 1.0}, {"timestamp": 2.5}
+        ])["data_quality"]
+        self.assertEqual(quality["desktop_update_pauses_over_1s"], 1)
+        self.assertEqual(quality["longest_desktop_update_pause_ms"], 1500)
+        self.assertIn("not proof of BLE packet loss", quality["note"])
+
 
 if __name__ == "__main__":
     unittest.main()
