@@ -970,7 +970,7 @@ class ControlApplication(Gtk.Application):
             except (OSError, subprocess.TimeoutExpired) as exc:
                 errors.append(str(exc))
 
-            # Stop only dashboard servers whose working directory is this installation.
+            # Stop only dashboard/daemon processes launched from this installation.
             app_root = str(__import__("pathlib").Path(__file__).resolve().parents[1])
             for entry in os.scandir("/proc"):
                 if not entry.name.isdigit() or int(entry.name) == os.getpid():
@@ -980,7 +980,9 @@ class ControlApplication(Gtk.Application):
                     raw = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\\0")
                     args = [part.decode(errors="replace") for part in raw if part]
                     cwd = os.readlink(f"/proc/{pid}/cwd")
-                    if cwd == app_root and any(arg.endswith("/app/server.py") or arg == "app/server.py" for arg in args):
+                    dashboard = cwd == app_root and any(arg.endswith("/app/server.py") or arg == "app/server.py" for arg in args)
+                    daemon = cwd == os.path.join(app_root, "daemon") and len(args) >= 3 and args[-2:] == ["-m", "vrcontroller"]
+                    if dashboard or daemon:
                         os.kill(pid, signal.SIGTERM)
                 except (OSError, ProcessLookupError, PermissionError):
                     continue
