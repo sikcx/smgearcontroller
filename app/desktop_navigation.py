@@ -12,7 +12,7 @@ def matches(query, category, title, keywords):
 
 class Navigation(Gtk.Box):
     def __init__(self):
-        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
         self.set_vexpand(True)
         self.entries = []
         self.groups = {}
@@ -20,9 +20,14 @@ class Navigation(Gtk.Box):
         self.on_change = None
 
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        sidebar.set_size_request(205, -1)
+        sidebar.set_size_request(220, -1)
+        sidebar.set_margin_top(10)
+        sidebar.set_margin_start(8)
+        sidebar.set_margin_bottom(10)
         self.append(sidebar)
-        self.search = Gtk.SearchEntry(placeholder_text="Search settings…")
+        self.search = Gtk.SearchEntry(placeholder_text="Search pages…")
+        self.search.set_margin_start(4)
+        self.search.set_margin_end(4)
         self.search.set_tooltip_text("Search categories and settings (Ctrl+K)")
         sidebar.append(self.search)
         scroll = Gtk.ScrolledWindow()
@@ -34,6 +39,9 @@ class Navigation(Gtk.Box):
         scroll.set_child(self.list)
         self.stack = Gtk.Stack(hexpand=True, vexpand=True)
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_margin_top(10)
+        self.stack.set_margin_end(10)
+        self.stack.set_margin_bottom(10)
         self.append(self.stack)
         self.empty = Gtk.Label(label="No matching settings. Try another search.", wrap=True)
         self.stack.add_named(self.empty, "empty")
