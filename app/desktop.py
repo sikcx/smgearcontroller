@@ -184,7 +184,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         if theme == "The Classic":
             return ""
         accent, success = palettes.get(theme, palettes["Purple"])
-        css = f"@define-color accent_color {accent};\\n@define-color success_color {success};\\n"
+        css = f"@define-color accent_color {accent};\n@define-color success_color {success};\n"
         if theme == "Matrix AMOLED":
             css += """
                 .control-root, .page-shell { background-color: #000000; }
