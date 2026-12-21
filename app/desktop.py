@@ -17,7 +17,7 @@ except (ImportError, ValueError) as exc:
     print(f"GTK4/PyGObject is required: {exc}", file=sys.stderr)
     sys.exit(1)
 
-from .daemon_control import DaemonControl
+from .daemon_control import DaemonControl, process_identity
 from .desktop_client import (AIR_DEFAULTS, DAEMON_CONFIG, DesktopClient, input_config,
                              load_air, save_air)
 from .tray import TrayItem
@@ -984,6 +984,10 @@ class ControlApplication(Gtk.Application):
                     daemon = cwd == os.path.join(app_root, "daemon") and len(args) >= 3 and args[-2:] == ["-m", "vrcontroller"]
                     if dashboard or daemon:
                         os.kill(pid, signal.SIGTERM)
+                        for _ in range(50):
+                            if process_identity(pid) is None:
+                                break
+                            time.sleep(0.1)
                 except (OSError, ProcessLookupError, PermissionError):
                     continue
 
