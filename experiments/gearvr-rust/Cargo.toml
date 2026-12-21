@@ -1,0 +1,48 @@
+[package]
+name = "gearvr-motion"
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "sync", "net"] }
+bluer = { version = "0.17", features = ["bluetoothd"] }
+futures-util = "0.3"
+evdev = "0.13"
+fs2 = "0.4"
+libc = "0.2"
+axum = "0.8"
+gtk4 = { version = "0.10", features = ["v4_8"], optional = true }
+
+[features]
+default = ["desktop"]
+desktop = ["dep:gtk4"]
+
+[[bin]]
+name = "gearvr-motion"
+path = "src/main.rs"
+
+[[bin]]
+name = "gearvr-daemon"
+path = "src/daemon.rs"
+
+[[bin]]
+name = "gearvr-desktop"
+path = "src/desktop.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "gearvrctl"
+path = "src/control.rs"
+
+[[bin]]
+name = "gearvr-web"
+path = "src/web.rs"
+
+[profile.dev]
+debug = 0

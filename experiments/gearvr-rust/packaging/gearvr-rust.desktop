@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gear VR Control Center (Rust)
+Comment=Configure and test the Gear VR Controller
+Exec=gearvr-desktop
+Icon=input-gaming
+Terminal=false
+Categories=Settings;HardwareSettings;

@@ -1,5 +1,9 @@
 # Gear VR Control Center — CachyOS
 
+The standalone [Rust application](experiments/gearvr-rust/README.md) includes
+a GTK4 desktop, daemon, web interface and CLI. Hardware validation and some
+legacy feature parity remain outstanding.
+
 A native GTK4 control center, optional browser dashboard and BLE/uinput daemon
 for the Samsung Gear VR Controller **ET-YO324 / SM-R324** on Linux. The daemon
 is bundled under `daemon/vrcontroller` and is based on
