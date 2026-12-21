@@ -71,6 +71,8 @@ class Daemon:
         self.packet_times: deque[float] = deque(maxlen=200)
         self.last_packet_monotonic: Optional[float] = None
         self.recent_events: deque[tuple[float, str, int]] = deque(maxlen=40)
+        self._debug_packet_samples = 0
+        self._last_debug_packet_at: Optional[float] = None
 
     def emit(self, events):
         now = time.time()
@@ -111,6 +113,15 @@ class Daemon:
             return
         self.packets += 1
         packet_at = time.monotonic()
+        if self._last_debug_packet_at is not None:
+            gap = packet_at - self._last_debug_packet_at
+            if gap > 0.5:
+                log.warning("telemetry packet gap: %.3fs (packet size %d)", gap, len(data))
+        self._last_debug_packet_at = packet_at
+        if self._debug_packet_samples < 3:
+            log.debug("telemetry sample %d: %s", self._debug_packet_samples + 1,
+                      bytes(data).hex())
+            self._debug_packet_samples += 1
         self.packet_times.append(packet_at)
         self.last_packet_monotonic = packet_at
         self.raw = bytes(data)
