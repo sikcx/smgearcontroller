@@ -747,9 +747,15 @@ class ControlWindow(Gtk.ApplicationWindow):
         for key in ("invert_x", "invert_y"):
             self.air_widgets[key] = self.row(axes_box, "Invert " + key[-1].upper(), Gtk.CheckButton())
             self.air_widgets[key].set_active(config[key])
+        air_actions = Gtk.Box(spacing=8)
         save = Gtk.Button(label="Save air-mouse settings")
+        save.add_css_class("suggested-action")
         save.connect("clicked", self.save_air)
-        box.append(save)
+        reset_air = Gtk.Button(label="Reset to defaults")
+        reset_air.connect("clicked", self.reset_air_settings)
+        air_actions.append(save)
+        air_actions.append(reset_air)
+        box.append(air_actions)
         axes_save = Gtk.Button(label="Save air-mouse settings")
         axes_save.connect("clicked", self.save_air)
         axes_box.append(axes_save)
@@ -896,7 +902,15 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.touchpad_preview.set_draw_func(self.draw_touchpad_preview)
         box.append(self.touchpad_preview)
         self.touchpad_readout = Gtk.Label(label="Touch inactive · X — · Y —", xalign=0)
+        touch_actions = Gtk.Box(spacing=8)
+        clear_trail = Gtk.Button(label="Clear movement trail")
+        clear_trail.connect("clicked", self.clear_touchpad_trail)
+        reset_touch = Gtk.Button(label="Reset touchpad defaults")
+        reset_touch.connect("clicked", self.reset_touchpad_settings)
+        touch_actions.append(clear_trail)
+        touch_actions.append(reset_touch)
         box.append(self.touchpad_readout)
+        box.append(touch_actions)
         try:
             config = input_config.read_settings(DAEMON_CONFIG)
         except (OSError, ValueError) as exc:
@@ -931,6 +945,13 @@ class ControlWindow(Gtk.ApplicationWindow):
                 widget.set_active(config[section][key])
                 target = scroll_box if section == "scroll" or key == "scroll" else buttons_box if key == "buttons" else box
                 self.input_widgets[(section, key)] = self.row(target, section.title() + " · " + key, widget)
+        scroll_presets = Gtk.Box(spacing=8)
+        for label, speed in (("Slow", 0.6), ("Normal", 1.0), ("Fast", 1.8)):
+            preset = Gtk.Button(label=label)
+            preset.connect("clicked", self.apply_scroll_preset, speed, label)
+            scroll_presets.append(preset)
+        scroll_box.append(Gtk.Label(label="Scroll speed presets", xalign=0))
+        scroll_box.append(scroll_presets)
         self.input_widgets[("scroll", "speed")] = self.row(
             scroll_box, "Scroll speed", self.spin(.05, 10, .05, config["scroll"]["speed"]))
         self.input_widgets[("scroll", "modifier")] = self.row(
@@ -1006,6 +1027,48 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.air_live_status.set_text(
             f"Gyro {'active' if magnitude > 1.0 else 'steady'} · magnitude {magnitude:.1f} · "
             f"Air Mouse {'enabled' if enabled else 'disabled'}")
+
+    def clear_touchpad_trail(self, _button):
+        self.touchpad_trail.clear()
+        self.touchpad_preview.queue_draw()
+        self.action_label.set_text("Touchpad movement trail cleared.")
+
+    def reset_touchpad_settings(self, _button):
+        try:
+            defaults = dict(input_config.DEFAULTS["pointer"])
+            input_config.update_settings(DAEMON_CONFIG, {"pointer": defaults})
+            for key, value in defaults.items():
+                widget = self.input_widgets.get(("pointer", key))
+                if isinstance(widget, Gtk.SpinButton):
+                    widget.set_value(value)
+                elif isinstance(widget, Gtk.CheckButton):
+                    widget.set_active(value)
+            self.action_label.set_text("Touchpad settings reset. Restart the daemon to apply them.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Touchpad reset failed: {exc}")
+
+    def apply_scroll_preset(self, _button, speed, name):
+        try:
+            input_config.update_settings(DAEMON_CONFIG, {"scroll": {"speed": speed}})
+            self.input_widgets[("scroll", "speed")].set_value(speed)
+            self.action_label.set_text(f"{name} scrolling saved. Restart the daemon to apply it.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Scroll preset failed: {exc}")
+
+    def reset_air_settings(self, _button):
+        try:
+            save_air(dict(AIR_DEFAULTS))
+            for key, value in AIR_DEFAULTS.items():
+                widget = self.air_widgets.get(key)
+                if isinstance(widget, Gtk.CheckButton):
+                    widget.set_active(value)
+                elif isinstance(widget, Gtk.SpinButton):
+                    widget.set_value(value)
+                elif widget is not None:
+                    widget.set_selected(widget.values.index(value))
+            self.action_label.set_text("Air-mouse settings reset to defaults.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.action_label.set_text(f"Air-mouse reset failed: {exc}")
 
     def apply_touchpad_preset(self, _button, values, name):
         try:
