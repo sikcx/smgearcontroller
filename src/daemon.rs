@@ -18,7 +18,7 @@ use gearvr_motion::{
 };
 use serde_json::{json, Value};
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     error::Error,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -251,27 +251,60 @@ fn apply_config(
     Ok(())
 }
 async fn find_device(adapter: &bluer::Adapter, address: &str) -> Result<bluer::Device, AnyError> {
-    if !address.is_empty() {
-        let addr: bluer::Address = address.parse()?;
-        return Ok(adapter.device(addr)?);
-    }
-    let events = adapter.discover_devices().await?;
-    pin_mut!(events);
-    while let Some(event) = events.next().await {
-        if let AdapterEvent::DeviceAdded(address) = event {
-            let device = adapter.device(address)?;
-            if device
-                .name()
-                .await?
-                .unwrap_or_default()
-                .to_lowercase()
-                .contains("gear vr")
+    let target = if address.is_empty() {
+        None
+    } else {
+        Some(address.parse::<bluer::Address>()?)
+    };
+
+    // Reuse an already-connected controller, but do not treat a cached BlueZ
+    // device object as proof that an asleep controller is currently advertising.
+    let known = adapter.device_addresses().await?;
+    if let Some(target) = target {
+        let device = adapter.device(target)?;
+        if device.is_connected().await? {
+            return Ok(device);
+        }
+    } else {
+        for address in &known {
+            let device = adapter.device(*address)?;
+            if device.is_connected().await?
+                && device.name().await?.unwrap_or_default().to_lowercase().contains("gear vr")
             {
                 return Ok(device);
             }
         }
     }
-    Err("discovery ended".into())
+
+    // BlueR includes cached devices in the initial event batch, even when they
+    // are out of range. Ignore that batch for known devices and wait for a new
+    // advertisement/property update before attempting a connection.
+    let mut initial_devices: HashSet<_> = known.into_iter().collect();
+    let events = adapter.discover_devices_with_changes().await?;
+    pin_mut!(events);
+    while let Some(event) = events.next().await {
+        if let AdapterEvent::DeviceAdded(found) = event {
+            if target.is_some_and(|target| target != found) {
+                continue;
+            }
+            if initial_devices.remove(&found) {
+                continue;
+            }
+            let device = adapter.device(found)?;
+            if device.is_connected().await? {
+                return Ok(device);
+            }
+            if device.rssi().await?.is_none() {
+                continue;
+            }
+            if target.is_some()
+                || device.name().await?.unwrap_or_default().to_lowercase().contains("gear vr")
+            {
+                return Ok(device);
+            }
+        }
+    }
+    Err("controller was not seen advertising during discovery".into())
 }
 async fn characteristic(device: &bluer::Device, uuid: &str) -> Result<Characteristic, AnyError> {
     for service in device.services().await? {
@@ -518,7 +551,13 @@ async fn run(shared: Shared, mut shutdown: watch::Receiver<bool>) -> Result<(), 
                 continue;
             }
         };
+        state(&shared, "connecting", None);
         let was_connected = device.is_connected().await.unwrap_or(false);
+        if was_connected {
+            eprintln!("[BLE] Reusing existing BlueZ connection to {}", device.address());
+        } else {
+            eprintln!("[BLE] Connecting to advertised controller {}", device.address());
+        }
         let connected = if was_connected {
             Ok(())
         } else {
@@ -545,8 +584,11 @@ async fn run(shared: Shared, mut shutdown: watch::Receiver<bool>) -> Result<(), 
                     let _ = device.emit(&releases);
                 }
             }
-            if !was_connected {
-                let _ = device.disconnect().await;
+            // The daemon owns the controller session after adopting it, including
+            // links that were already connected through BlueZ. Always close a
+            // failed/finished GATT session so the next retry starts cleanly.
+            if let Err(error) = device.disconnect().await {
+                eprintln!("[BLE] Disconnect cleanup for {}: {error}", device.address());
             }
             if !shared.lock().unwrap()["active_game"].is_null() {
                 match runtime::load()
