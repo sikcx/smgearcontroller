@@ -254,15 +254,15 @@ class ControlWindow(Gtk.ApplicationWindow):
     def make_session_page(self):
         page, box = self.page()
         self.tabs.add_page(page, "Controller", "Session monitor",
-                           "packet timing jitter button activity sensor history live rate")
+                           "status update timing jitter button activity sensor history live rate")
         box.append(Gtk.Label(
-            label="Live read-only session statistics from the existing controller stream.",
+            label="Live read-only statistics from the desktop status stream. Updates may be coalesced.",
             xalign=0, wrap=True))
         self.session_summary = {}
         for key, label in (
-                ("packets", "Packets observed"),
-                ("interval", "Average packet interval"),
-                ("jitter", "Timing variation"),
+                ("packets", "Status updates observed"),
+                ("interval", "Average update interval"),
+                ("jitter", "Update timing variation"),
                 ("buttons", "Button presses this session"),
                 ("battery", "Battery")):
             value = Gtk.Label(label="Waiting for telemetry", xalign=1)
