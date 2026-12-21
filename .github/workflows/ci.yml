@@ -18,3 +18,19 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Run bundled daemon tests
         run: PYTHONPATH=daemon python -m pytest daemon/tests -q
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev pkg-config
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Rust tests
+        run: cargo test --locked --all-features
+      - name: Run Clippy
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
