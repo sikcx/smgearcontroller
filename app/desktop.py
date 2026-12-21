@@ -110,6 +110,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.session_button_counts = {}
         self.session_previous_buttons = set()
         self.touchpad_trail = deque(maxlen=24)
+        self.touchpad_active = False
         self.client = DesktopClient(self.queue_frame, self.queue_error)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -997,6 +998,9 @@ class ControlWindow(Gtk.ApplicationWindow):
             bar = self.air_live_bars[axis]
             bar.set_fraction(max(0.0, min(1.0, (value + 2500.0) / 5000.0)))
             bar.set_text(f"{value:+.1f}")
+        if not all(math.isfinite(value) for value in values):
+            self.air_live_status.set_text("Gyro telemetry is non-finite")
+            return
         magnitude = math.sqrt(sum(value * value for value in values))
         enabled = self.current_air_values().get("enabled", False)
         self.air_live_status.set_text(
@@ -1091,19 +1095,21 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.last_frame = frame
         self.update_dashboard(frame)
         self.update_session_monitor(frame)
-        self.update_air_mouse_monitor(frame)
         touch = frame.get("touch")
         if isinstance(touch, (list, tuple)) and len(touch) >= 2:
             try:
                 point = (max(0.0, min(1023.0, float(touch[0]))),
                          max(0.0, min(1023.0, float(touch[1]))))
+                if not self.touchpad_active:
+                    self.touchpad_trail.clear()
+                self.touchpad_active = True
                 self.touchpad_trail.append(point)
                 self.touchpad_readout.set_text(
                     f"Finger detected · X {point[0]:.0f} / 1023 · Y {point[1]:.0f} / 1023")
             except (TypeError, ValueError):
                 self.touchpad_readout.set_text("Touch data unavailable")
         else:
-            self.touchpad_trail.clear()
+            self.touchpad_active = False
             self.touchpad_readout.set_text("Touch inactive · move a finger on the controller pad")
         self.touchpad_preview.queue_draw()
         self.update_air_mouse_monitor(frame)
