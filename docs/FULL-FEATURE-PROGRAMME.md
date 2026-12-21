@@ -40,7 +40,7 @@ milestone refers to a separate driver implementation.
 - [x] Configurable response-curve exponent.
 - [x] Adjustable maximum pointer speed and angular-rate rejection.
 - [x] Explicit stationary bias capture with a raw-count stability gate.
-- [ ] Drift monitor showing raw rate, estimated bias, corrected rate and noise floor.
+- [x] Read-only rolling drift estimate and per-axis noise sigma in the native Air Mouse page; corrected-rate display remains deferred until its output semantics are validated.
 - [ ] One-click recenter and explicit calibration countdown.
 - [ ] Calibration quality score, sample count, variance and save/redo feedback.
 - [ ] Deadzone modes: fixed, adaptive noise-floor and disabled.
@@ -182,3 +182,11 @@ Only mark a feature complete after its code, tests and required hardware validat
 - [x] Configurable trigger and touchpad-click mouse buttons (left/right/middle/disabled).
 - [x] Backend bounds validation for all new tuning values and mouse-button mappings.
 - [ ] Verify axis direction, response curve feel, speed cap and button edges with the physical controller on Wayland.
+
+
+## Native gyro drift monitor (2026-12-22)
+
+- [x] Bounded 120-sample rolling mean and population standard deviation for raw gyro axes.
+- [x] Read-only quality hint (collecting, steady, variable or noisy) and manual sample-window reset.
+- [x] Unit tests for empty data, stationary bias, variation, bounded history and invalid values.
+- [ ] Validate thresholds and display behaviour against physical ET-YO324 sessions. These raw-count estimates do not modify calibration or pointer output.
