@@ -27,6 +27,16 @@ class ConnectionHistoryTests(unittest.TestCase):
         self.assertEqual(result["disconnects"], 1)
         self.assertEqual(result["last_reason"], "socket closed")
 
+    def test_reset_clears_disconnect_count_and_preserves_connection(self):
+        history = ConnectionHistory()
+        history.update("connected", now=2)
+        history.update("disconnected", now=3)
+        history.update("connected", now=4)
+        result = history.reset(now=5)
+        self.assertEqual(result["disconnects"], 0)
+        self.assertTrue(result["connected"])
+        self.assertEqual(result["uptime_seconds"], 0.0)
+
     def test_stream_error_while_already_disconnected_does_not_count_drop(self):
         history = ConnectionHistory()
         result = history.stream_error("offline", now=2)
