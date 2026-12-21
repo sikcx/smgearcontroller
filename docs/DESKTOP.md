@@ -119,3 +119,14 @@ desktop.
 ## Session monitor export
 
 Open **Controller → Session monitor** while telemetry is flowing. The monitor keeps the latest 600 status samples in memory and provides **Copy session JSON** and **Copy session CSV** actions. Paste the clipboard contents into a file or diagnostic issue. JSON includes the observed update count, the number of older samples no longer retained, and button press-edge totals. CSV provides timestamp, state, packet rate, buttons, touch coordinates and raw gyro/accelerometer axes. Bluetooth addresses are excluded. This is a sampled status-stream capture, not a lossless BLE packet recorder; sensor units and axes may be unverified.
+
+
+## Session report analysis
+
+The JSON session export includes a summary calculated from the retained desktop status samples:
+
+- Gyroscope and accelerometer X/Y/Z sample counts, minimum, maximum, mean and population standard deviation.
+- Sampled update duration and mean/maximum interval between desktop status updates.
+- The existing button-edge totals and observed/retained sample counts.
+
+These are descriptive raw-count statistics. Intervals measure the coalesced desktop status stream, not individual BLE packet timing; a long interval is not proof of packet loss. Sensor units and axis orientation remain unverified.
