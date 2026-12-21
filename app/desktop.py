@@ -1,6 +1,8 @@
 """GTK4 control center. The window never owns the controller daemon."""
 import json
 import os
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -15,6 +17,7 @@ except (ImportError, ValueError) as exc:
     print(f"GTK4/PyGObject is required: {exc}", file=sys.stderr)
     sys.exit(1)
 
+from .daemon_control import DaemonControl
 from .desktop_client import (AIR_DEFAULTS, DAEMON_CONFIG, DesktopClient, input_config,
                              load_air, save_air)
 from .tray import TrayItem
@@ -941,8 +944,59 @@ class ControlApplication(Gtk.Application):
         if self.window is None or self.window.closing:
             self.window = ControlWindow(self)
             if self.tray is None:
-                self.tray = TrayItem(lambda: self.window.present() if self.window else self.activate())
+                self.tray = TrayItem(lambda: self.window.present() if self.window else self.activate(), self.close_and_quit)
         self.window.present()
+
+    def close_and_quit(self):
+        """Stop this app's dashboard server and controller daemon, then exit."""
+        if getattr(self, "_quitting", False):
+            return
+        self._quitting = True
+        if self.window is not None:
+            self.window.closing = True
+            self.window.client.close()
+            self.window.close()
+
+        def stop_services():
+            errors = []
+            try:
+                check = subprocess.run(["systemctl", "--user", "cat", "vrcontroller.service"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False)
+                if check.returncode == 0:
+                    stopped = subprocess.run(["systemctl", "--user", "stop", "vrcontroller.service"],
+                        capture_output=True, text=True, timeout=10, check=False)
+                    if stopped.returncode:
+                        errors.append(stopped.stderr.strip() or "Could not stop vrcontroller.service")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                errors.append(str(exc))
+
+            # Stop only dashboard servers whose working directory is this installation.
+            app_root = str(__import__("pathlib").Path(__file__).resolve().parents[1])
+            for entry in os.scandir("/proc"):
+                if not entry.name.isdigit() or int(entry.name) == os.getpid():
+                    continue
+                pid = int(entry.name)
+                try:
+                    raw = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\\0")
+                    args = [part.decode(errors="replace") for part in raw if part]
+                    cwd = os.readlink(f"/proc/{pid}/cwd")
+                    if cwd == app_root and any(arg.endswith("/app/server.py") or arg == "app/server.py" for arg in args):
+                        os.kill(pid, signal.SIGTERM)
+                except (OSError, ProcessLookupError, PermissionError):
+                    continue
+
+            result = DaemonControl().stop()
+            if not result.get("ok"):
+                errors.append(result.get("message", "Controller daemon did not stop"))
+            GLib.idle_add(self._finish_quit, " · ".join(errors) if errors else None)
+
+        threading.Thread(target=stop_services, name="gvr-close-and-quit", daemon=True).start()
+
+    def _finish_quit(self, error):
+        if error:
+            print(f"GVR Control Deck shutdown: {error}", file=sys.stderr)
+        self.quit()
+        return False
 
     def do_shutdown(self):
         if self.tray is not None:
