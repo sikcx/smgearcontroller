@@ -716,6 +716,7 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/settings':
    old=read_json(SETTINGS,DEFAULTS); old.update(data)
    air=old.get('air_mouse',{})
+   if not isinstance(air,dict): self.send_json({'ok':False,'error':'air_mouse must be an object'},400); return
    for key,default_axis in [('horizontal_axis','z'),('vertical_axis','x')]:
     if air.get(key,default_axis) not in ('x','y','z'): self.send_json({'ok':False,'error':f'Invalid {key}'},400); return
     air[key]=air.get(key,default_axis)
@@ -724,7 +725,6 @@ class Handler(BaseHTTPRequestHandler):
     self.send_json({'ok':False,'error':'Invalid air-mouse button mapping'},400); return
    air['mouse_buttons']=mouse_buttons
 
-   if not isinstance(air,dict): self.send_json({'ok':False,'error':'air_mouse must be an object'},400); return
    try:
     air['enabled']=bool(air.get('enabled',False))
     for key,default,low,high in [('sensitivity',1.0,0.05,10.0),('x_sensitivity',air.get('sensitivity',1.0),0.05,10.0),('y_sensitivity',air.get('sensitivity',1.0),0.05,10.0),('smoothing',0.15,0.0,0.95),('deadzone',12.0,0.0,80.0),('response_curve',1.0,0.5,2.5),('max_speed',1800.0,100.0,6000.0)]:
@@ -773,7 +773,10 @@ class Handler(BaseHTTPRequestHandler):
     for field in fields:
      axes=('x','y','z'); vals={}
      for axis in axes:
-      ordered=sorted(float(item[field][axis]) for item in samples)
+      numbers=[float(item[field][axis]) for item in samples]
+      if any(not math.isfinite(value) for value in numbers):
+       raise ValueError('Sensor samples must be finite numbers')
+      ordered=sorted(numbers)
       mid=len(ordered)//2
       vals[axis]=ordered[mid] if len(ordered)%2 else (ordered[mid-1]+ordered[mid])/2
      if any(abs(v)>32768 for v in vals.values()): raise ValueError('Sensor sample outside signed 16-bit range')

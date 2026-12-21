@@ -7,6 +7,7 @@ the stream-start handshake and packet layout still need hardware validation.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import threading
 import time
 from collections import deque
@@ -26,6 +27,7 @@ class BleSession:
         self._lock = threading.RLock()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
+        self._loop_ready = threading.Event()
         self._client: Any = None
         self._address: str | None = None
         self._state = "disconnected"
@@ -40,28 +42,42 @@ class BleSession:
         with self._lock:
             if self._loop and self._loop.is_running():
                 return self._loop
-            ready = threading.Event()
 
-            def runner() -> None:
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-                with self._lock:
-                    self._loop = loop
-                ready.set()
-                loop.run_forever()
-                pending = asyncio.all_tasks(loop)
-                for task in pending:
-                    task.cancel()
-                if pending:
-                    loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-                loop.close()
+            if self._thread is None or not self._thread.is_alive():
+                self._loop_ready.clear()
 
-            self._thread = threading.Thread(target=runner, name="gearvr-ble", daemon=True)
-            self._thread.start()
-        if not ready.wait(timeout=3):
+                def runner() -> None:
+                    loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(loop)
+                    with self._lock:
+                        self._loop = loop
+                    self._loop_ready.set()
+                    try:
+                        loop.run_forever()
+                    finally:
+                        pending = asyncio.all_tasks(loop)
+                        for task in pending:
+                            task.cancel()
+                        if pending:
+                            loop.run_until_complete(
+                                asyncio.gather(*pending, return_exceptions=True)
+                            )
+                        loop.close()
+                        with self._lock:
+                            if self._loop is loop:
+                                self._loop = None
+
+                self._thread = threading.Thread(
+                    target=runner, name="gearvr-ble", daemon=True
+                )
+                self._thread.start()
+
+        if not self._loop_ready.wait(timeout=3):
             raise RuntimeError("BLE event loop did not start")
-        assert self._loop is not None
-        return self._loop
+        with self._lock:
+            if self._loop is None or not self._loop.is_running():
+                raise RuntimeError("BLE event loop stopped during startup")
+            return self._loop
 
     def connect(self, address: str) -> dict[str, Any]:
         address = str(address).strip()
@@ -69,16 +85,24 @@ class BleSession:
             raise ValueError("A valid Bluetooth address is required")
         loop = self._ensure_loop()
         future = asyncio.run_coroutine_threadsafe(self._connect(address), loop)
-        return future.result(timeout=20)
+        try:
+            return future.result(timeout=20)
+        except concurrent.futures.TimeoutError as exc:
+            future.cancel()
+            raise TimeoutError("Bluetooth connection attempt timed out") from exc
 
     async def _connect(self, address: str) -> dict[str, Any]:
         from bleak import BleakClient
 
         with self._lock:
-            if self._client and self._client.is_connected:
-                if self._address == address:
-                    return self.snapshot()
-                await self._disconnect()
+            current = self._client
+            if current and current.is_connected and self._address == address:
+                return self.snapshot()
+
+        if current and current.is_connected:
+            await self._disconnect()
+
+        with self._lock:
             self._state = "connecting"
             self._error = None
             self._packet_count = 0
@@ -89,34 +113,40 @@ class BleSession:
 
         def disconnected(_client: Any) -> None:
             with self._lock:
-                self._state = "disconnected"
-                self._client = None
-                self._address = None
-                self._connected_at = None
+                if self._client is _client:
+                    self._state = "disconnected"
+                    self._client = None
+                    self._address = None
+                    self._connected_at = None
 
         client = BleakClient(address, disconnected_callback=disconnected)
+        with self._lock:
+            self._client = client
+            self._address = address
         try:
             await client.connect()
             if not client.is_connected:
                 raise RuntimeError("Bluetooth connection did not complete")
             await client.start_notify(DATA_CHARACTERISTIC_UUID, self._on_notification)
             with self._lock:
-                self._client = client
-                self._address = address
+                if self._client is not client or not client.is_connected:
+                    raise RuntimeError("Controller disconnected during notification setup")
                 self._state = "connected_listening"
                 self._connected_at = time.time()
             return self.snapshot()
-        except Exception as exc:
+        except BaseException as exc:
             try:
                 if client.is_connected:
                     await client.disconnect()
             except Exception:
                 pass
             with self._lock:
-                self._state = "error"
-                self._error = str(exc)
-                self._client = None
-                self._address = None
+                if self._client is client:
+                    self._client = None
+                    self._address = None
+                    self._connected_at = None
+                self._state = "disconnected" if isinstance(exc, asyncio.CancelledError) else "error"
+                self._error = None if isinstance(exc, asyncio.CancelledError) else str(exc)
             raise
 
     def _on_notification(self, _sender: Any, data: bytearray) -> None:
@@ -151,14 +181,21 @@ class BleSession:
         if client:
             try:
                 if client.is_connected:
-                    await client.stop_notify(DATA_CHARACTERISTIC_UUID)
-                    await client.disconnect()
+                    try:
+                        await client.stop_notify(DATA_CHARACTERISTIC_UUID)
+                    except Exception:
+                        # Notification teardown can fail after a link has already dropped.
+                        # Still attempt to close the BLE connection itself.
+                        pass
+                    if client.is_connected:
+                        await client.disconnect()
             finally:
                 with self._lock:
-                    self._client = None
-                    self._address = None
-                    self._state = "disconnected"
-                    self._connected_at = None
+                    if self._client is client:
+                        self._client = None
+                        self._address = None
+                        self._state = "disconnected"
+                        self._connected_at = None
 
     def history(self, limit: int = 300) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit), 600))
