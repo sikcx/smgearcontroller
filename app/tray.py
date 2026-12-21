@@ -48,7 +48,7 @@ class TrayItem:
     def get_property(self, _connection, _sender, _path, _interface, name):
         values = {"Category": "Hardware", "Id": "gearvr-control-center",
                   "Title": "Gear VR Control Center", "Status": "Active",
-                  "IconName": "input-gaming"}
+                  "IconName": "gearvr-control-center"}
         if name == "ItemIsMenu":
             return GLib.Variant("b", False)
         if name in values:
