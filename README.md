@@ -254,3 +254,14 @@ includes the underlying 30-point report. Use **Copy report** to share the comple
 text with a support request. Missing telemetry is labelled as limited information,
 not automatically diagnosed as broken hardware. The report does not open a BLE
 connection, send controller input or include the Bluetooth address.
+
+
+## Battery history and drain estimate (v0.8.0)
+
+The native Session monitor now tracks reported battery percentage changes in a
+bounded in-memory history. It displays the observed minimum/maximum and net
+change. A rough percentage-per-hour trend appears only after at least five
+minutes between changed readings; unchanged, missing, invalid or out-of-order
+samples are not used to invent a rate. This is an estimate from the controller's
+reported integer percentage, not a battery-health test or runtime prediction.
+Resetting the session capture also clears this history.
