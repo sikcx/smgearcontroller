@@ -28,7 +28,9 @@ A living backlog for the ET-YO324 Gear VR controller on CachyOS. Ideas are propo
 19. **Motion quality score** — explain sample count, variance, gaps and saturation; avoid a misleading single score when data is insufficient.
 20. **Pointer latency probe** — estimate software pipeline delay from local timestamps; label it as an estimate, not end-to-end hardware latency.
 
-## Virtual gamepad and games
+## Parked: virtual gamepad and games
+
+Existing opt-in implementation is retained for compatibility only. No new gamepad or Steam/SDL work is planned unless explicitly requested.
 
 21. **Opt-in virtual gamepad** — separate uinput device, disabled by default, with explicit create/destroy status.
 22. **Stick output modes** — gyro-to-stick, touchpad-to-stick and hybrid; selectable axis and inversion.
@@ -85,8 +87,33 @@ A living backlog for the ET-YO324 Gear VR controller on CachyOS. Ideas are propo
 - **Next:** finish event timeline and calibration feedback; validate them on the physical controller.
 - **Then:** pure gesture recognition and offline replay tests, before connecting gestures to desktop actions.
 - **Then:** profile schema/migration and per-app matching research.
-- **Then:** virtual gamepad as a separate opt-in uinput device with mock lifecycle tests.
-- **Later:** Steam/SDL compatibility, tray/hotkeys and VR runtime experiments.
+- **Then:** offline motion replay, adaptive deadzone visualizer and axis-mapping sandbox.
+- **Then:** sensor quality alerts, connection timeline and profile compare/merge.
+- **Later:** tray/hotkeys, accessibility improvements and VR runtime research.
+- **Parked:** virtual gamepad and Steam/SDL work.
+
+## Additional controller-focused ideas
+
+61. **Calibration naming** — let users name captures such as "desk", "standing" or "travel" without changing their offsets.
+62. **Calibration notes** — attach optional notes about controller orientation and environment to a saved snapshot.
+63. **Noise-floor comparison** — compare two stationary captures and show which axes changed most.
+64. **Motion replay scrubber** — pause, step and replay a recorded gyro trace at half, normal or double speed.
+65. **Synthetic pointer preview** — preview the configured response curve using generated input without moving the real cursor.
+66. **Cursor boundary handling** — choose whether large movements stop at screen edges or wrap where the desktop supports it.
+67. **Touchpad gesture heatmap** — build a local heatmap from sampled coordinates, with an explicit clear button.
+68. **Touchpad edge diagnostics** — report observed min/max coordinates and possible dead strips without recalibrating automatically.
+69. **Button reliability report** — count observed press/release transitions and flag unmatched holds in the retained event history.
+70. **Input latency breakdown** — separate daemon update interval, UI refresh interval and desktop output timing.
+71. **Reconnect explanation** — explain whether reconnect is available, who owns the daemon and why a request may be refused.
+72. **Bluetooth adapter inventory** — show adapter presence and powered state using read-only BlueZ information.
+73. **Connection quality history** — graph observed disconnects, stream gaps and uptime per app session.
+74. **Profile import preview** — list exactly which settings would change before importing a profile.
+75. **Profile duplicate tool** — clone a profile with a new name and preserve the original.
+76. **Settings change log** — keep a small local list of recent setting edits with restore-one-setting support.
+77. **First-run guided tour** — introduce connection, touchpad, Air Mouse, calibration and diagnostics in a short dismissible sequence.
+78. **Context-aware help** — explain each control, valid range, restart requirement and whether it affects the daemon or desktop layer.
+79. **Safe update checker** — show installed version and release notes without automatically changing files.
+80. **Support snapshot redaction preview** — show all fields included in a support bundle and allow users to omit selected sections.
 
 ## Non-negotiable rules
 
