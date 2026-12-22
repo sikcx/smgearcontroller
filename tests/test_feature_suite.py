@@ -15,8 +15,13 @@ class FeatureSuiteTests(unittest.TestCase):
 
     def test_app_profiles_are_bounded_and_validated(self):
         profiles = {"steam": {"label": "Steam", "air_mouse": {},
-                              "gesture_actions": {"tap": "none"}}}
-        self.assertEqual(validate_app_profiles(profiles)["steam"]["label"], "Steam")
+                              "gesture_actions": {"tap": "none"},
+                              "gamepad": {"sensitivity": 1.8,
+                                          "button_map": {"trigger": "west"}}}}
+        validated = validate_app_profiles(profiles)["steam"]
+        self.assertEqual(validated["label"], "Steam")
+        self.assertEqual(validated["gamepad"]["sensitivity"], 1.8)
+        self.assertEqual(validated["gamepad"]["button_map"]["trigger"], "west")
         with self.assertRaises(ValueError):
             validate_app_profiles({"": {}})
         with self.assertRaises(ValueError):
