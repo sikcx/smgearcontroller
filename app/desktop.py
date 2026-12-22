@@ -127,7 +127,8 @@ class ControlWindow(Gtk.ApplicationWindow):
         except (OSError, ValueError, TypeError) as exc:
             self.feature_state = {"gesture_actions": {}, "app_profiles": {},
                                   "gamepad": {"enabled": False, "mode": "disabled",
-                                              "sensitivity": 1.0, "deadzone": 0.12}}
+                                              "sensitivity": 1.0, "deadzone": 0.12,
+                                              "button_map": {}}}
             print(f"Feature profile file ignored: {exc}", file=sys.stderr)
         self.virtual_gamepad = VirtualGamepad()
         self.gamepad_pressed = set()
@@ -748,6 +749,50 @@ class ControlWindow(Gtk.ApplicationWindow):
         game_actions.append(enable)
         game_actions.append(disable)
         game_box.append(game_actions)
+
+        game_box.append(Gtk.Label(label="Touchpad stick tuning", xalign=0,
+                                  css_classes=["heading"]))
+        gamepad_cfg = self.feature_state["gamepad"]
+        self.gamepad_sensitivity = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 0.1, 4.0, 0.1)
+        self.gamepad_sensitivity.set_value(float(gamepad_cfg.get("sensitivity", 1.0)))
+        self.gamepad_sensitivity.set_draw_value(True)
+        self.row(game_box, "Stick sensitivity", self.gamepad_sensitivity)
+        self.gamepad_deadzone = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 0.0, 0.8, 0.01)
+        self.gamepad_deadzone.set_value(float(gamepad_cfg.get("deadzone", 0.12)))
+        self.gamepad_deadzone.set_draw_value(True)
+        self.row(game_box, "Stick deadzone", self.gamepad_deadzone)
+
+        game_box.append(Gtk.Label(label="Physical button mapping", xalign=0,
+                                  css_classes=["heading"]))
+        self.gamepad_map_widgets = {}
+        self.gamepad_physical_labels = {
+            "trigger": "Trigger", "click": "Touchpad click", "home": "Home",
+            "back": "Back", "vol_up": "Volume up", "vol_down": "Volume down"}
+        self.gamepad_targets = ("Unmapped", "south", "east", "west", "north",
+                                "left_shoulder", "right_shoulder", "select",
+                                "start", "left_stick", "right_stick")
+        for physical, label in self.gamepad_physical_labels.items():
+            picker = Gtk.DropDown.new_from_strings(list(self.gamepad_targets))
+            current = gamepad_cfg.get("button_map", {}).get(physical)
+            shown = "Unmapped" if current in (None, "none") else current
+            picker.set_selected(self.gamepad_targets.index(shown)
+                                if shown in self.gamepad_targets else 0)
+            self.gamepad_map_widgets[physical] = picker
+            self.row(game_box, label, picker)
+        gamepad_config_actions = Gtk.Box(spacing=8)
+        save_gamepad_config = Gtk.Button(label="Save gamepad settings")
+        save_gamepad_config.connect("clicked", self.save_gamepad_settings)
+        reset_gamepad_config = Gtk.Button(label="Restore default mappings")
+        reset_gamepad_config.connect("clicked", self.reset_gamepad_mappings)
+        gamepad_config_actions.append(save_gamepad_config)
+        gamepad_config_actions.append(reset_gamepad_config)
+        game_box.append(gamepad_config_actions)
+        self.gamepad_live_label = Gtk.Label(
+            label="Live test: enable the virtual device and move the touchpad or press a button.",
+            xalign=0, wrap=True, selectable=True)
+        game_box.append(self.gamepad_live_label)
         game_box.append(Gtk.Label(
             label="The virtual device is always closed when the desktop app exits. "
                   "It does not open Bluetooth or send commands to the physical controller.",
@@ -874,11 +919,11 @@ class ControlWindow(Gtk.ApplicationWindow):
     def sync_virtual_gamepad(self, frame):
         if not self.virtual_gamepad.enabled:
             return
-        mapping = {"trigger": "south", "click": "east", "home": "start",
-                   "back": "select", "vol_up": "right_shoulder",
-                   "vol_down": "left_shoulder"}
+        config = self.feature_state["gamepad"]
+        mapping = config.get("button_map", {})
         pressed = set(frame.get("buttons") or [])
-        wanted = {pad for physical, pad in mapping.items() if physical in pressed}
+        wanted = {pad for physical, pad in mapping.items()
+                  if physical in pressed and pad not in (None, "none")}
         try:
             for button in sorted(self.gamepad_pressed - wanted):
                 self.virtual_gamepad.write_button(button, False)
@@ -889,19 +934,60 @@ class ControlWindow(Gtk.ApplicationWindow):
             if isinstance(touch, (list, tuple)) and len(touch) >= 2:
                 x = max(0.0, min(1023.0, float(touch[0])))
                 y = max(0.0, min(1023.0, float(touch[1])))
-                axis_x, axis_y = x - 511.5, y - 511.5
-                radius = math.hypot(axis_x, axis_y)
-                if radius < 60:
+                axis_x, axis_y = (x - 511.5) / 511.5, (y - 511.5) / 511.5
+                radius = min(1.0, math.hypot(axis_x, axis_y))
+                deadzone = float(config.get("deadzone", 0.12))
+                sensitivity = float(config.get("sensitivity", 1.0))
+                if radius <= deadzone:
                     axis_x = axis_y = 0.0
-                self.virtual_gamepad.write_axis("left_x", axis_x * 64)
-                self.virtual_gamepad.write_axis("left_y", axis_y * 64)
+                else:
+                    scaled_radius = min(1.0, (radius - deadzone) / max(0.001, 1.0 - deadzone)
+                                        * sensitivity)
+                    factor = scaled_radius / radius
+                    axis_x *= factor
+                    axis_y *= factor
+                self.virtual_gamepad.write_axis("left_x", axis_x * 32767)
+                self.virtual_gamepad.write_axis("left_y", axis_y * 32767)
             else:
                 self.virtual_gamepad.write_axis("left_x", 0)
                 self.virtual_gamepad.write_axis("left_y", 0)
+            if hasattr(self, "gamepad_live_label"):
+                self.gamepad_live_label.set_text(
+                    f"Live test · device: active · buttons: {', '.join(sorted(wanted)) or 'none'} · "
+                    f"left stick: {int(axis_x * 32767) if isinstance(touch, (list, tuple)) and len(touch) >= 2 else 0}, "
+                    f"{int(axis_y * 32767) if isinstance(touch, (list, tuple)) and len(touch) >= 2 else 0}")
         except (RuntimeError, OSError, ValueError, TypeError) as exc:
             self.virtual_gamepad.disable()
             self.gamepad_pressed.clear()
             self.gamepad_status.set_text(f"Gamepad output stopped safely: {exc}")
+
+    def save_gamepad_settings(self, _button):
+        try:
+            current = dict(self.feature_state["gamepad"])
+            current["sensitivity"] = self.gamepad_sensitivity.get_value()
+            current["deadzone"] = self.gamepad_deadzone.get_value()
+            current["button_map"] = {
+                physical: (None if picker.get_selected() == 0 else
+                           self.gamepad_targets[picker.get_selected()])
+                for physical, picker in self.gamepad_map_widgets.items()
+            }
+            state = dict(self.feature_state, gamepad=current)
+            self.feature_state = save_feature_state(self.feature_state_path, state)
+            self.gamepad_status.set_text(
+                "Gamepad settings saved. Disable and re-enable the virtual device if a game cached its layout.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.gamepad_status.set_text(f"Could not save gamepad settings: {exc}")
+
+    def reset_gamepad_mappings(self, _button):
+        defaults = {"trigger": "south", "click": "east", "home": "start",
+                    "back": "select", "vol_up": "right_shoulder",
+                    "vol_down": "left_shoulder"}
+        for physical, picker in self.gamepad_map_widgets.items():
+            target = defaults[physical]
+            picker.set_selected(self.gamepad_targets.index(target))
+        self.gamepad_sensitivity.set_value(1.0)
+        self.gamepad_deadzone.set_value(0.12)
+        self.save_gamepad_settings(_button)
 
     def enable_virtual_gamepad(self, _button):
         try:
