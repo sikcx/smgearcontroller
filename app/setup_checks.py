@@ -20,26 +20,29 @@ def collect_setup_checks(frame=None):
     display = ("Wayland" if os.environ.get("WAYLAND_DISPLAY") else
                "X11" if os.environ.get("DISPLAY") else "unknown")
     state = str(frame.get("state", "no data")).lower()
+    has_bleak = _module_available("bleak")
+    has_evdev = _module_available("evdev")
+    bluetoothctl = shutil.which("bluetoothctl") is not None
+    dbus_socket = Path("/run/dbus/system_bus_socket").exists()
     checks = {
         "python": {
             "ok": sys.version_info >= (3, 10),
             "detail": f"Python {sys.version_info.major}.{sys.version_info.minor}",
         },
         "bleak": {
-            "ok": _module_available("bleak"),
-            "detail": "Bleak Python package available" if _module_available("bleak")
+            "ok": has_bleak,
+            "detail": "Bleak Python package available" if has_bleak
                       else "Bleak Python package missing",
         },
         "evdev": {
-            "ok": _module_available("evdev"),
-            "detail": "evdev Python package available" if _module_available("evdev")
+            "ok": has_evdev,
+            "detail": "evdev Python package available" if has_evdev
                       else "evdev Python package missing (optional desktop output)",
         },
         "bluez": {
-            "ok": bool(shutil.which("bluetoothctl") and
-                       Path("/run/dbus/system_bus_socket").exists()),
+            "ok": bluetoothctl and dbus_socket,
             "detail": "bluetoothctl and system D-Bus socket detected"
-                      if shutil.which("bluetoothctl") and Path("/run/dbus/system_bus_socket").exists()
+                      if bluetoothctl and dbus_socket
                       else "Check BlueZ, bluetoothctl and the system D-Bus service",
         },
         "session": {
