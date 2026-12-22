@@ -103,8 +103,6 @@ def build_controller_report(frame, samples=(), calibration=None, now=None):
         "accelerometer_magnitude_raw": accel_magnitude,
         "gyro_noise_sigma_max_raw": max(gyro_sigma_values) if gyro_sigma_values else None,
         "accelerometer_noise_sigma_max_raw": max(accel_sigma_values) if accel_sigma_values else None,
-        "gyro_axis_near_limit": bool(_vector(gyro) and any(abs(v) >= 32760 for v in gyro[:3])),
-        "accelerometer_axis_near_limit": bool(_vector(accel) and any(abs(v) >= 32760 for v in accel[:3])),
         "calibration_available": bool(calibration.get("gyroscope_offset") and calibration.get("accelerometer_offset")),
         "calibration_age_days": calibration_age,
         "calibration_gyro_p90_max_raw": gyro_quality_max,
