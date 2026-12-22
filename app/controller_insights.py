@@ -108,3 +108,85 @@ def build_controller_report(frame, samples=(), calibration=None, now=None):
         "calibration_gyro_p90_max_raw": gyro_quality_max,
         "calibration_accel_p90_max_raw": accel_quality_max,
     }
+
+
+
+def assess_controller_health(report):
+    """Turn observed report fields into cautious, actionable health findings."""
+    report = report if isinstance(report, dict) else {}
+    findings = []
+
+    state = str(report.get("connection_state", "unknown")).casefold()
+    if state == "connected":
+        findings.append({
+            "level": "ok", "title": "Controller connection",
+            "detail": "The controller is reported as connected."
+        })
+    else:
+        findings.append({
+            "level": "warning", "title": "Controller connection",
+            "detail": "The controller is not currently reported as connected."
+        })
+
+    freshness = report.get("stream_freshness")
+    if freshness == "fresh":
+        findings.append({
+            "level": "ok", "title": "Telemetry stream",
+            "detail": "Recent telemetry has been observed."
+        })
+    else:
+        findings.append({
+            "level": "info", "title": "Telemetry stream",
+            "detail": "Freshness could not be confirmed; collect live samples before diagnosing sensor issues."
+        })
+
+    battery = report.get("battery_status")
+    if battery == "low":
+        findings.append({
+            "level": "warning", "title": "Battery",
+            "detail": "Reported battery is below 20%; recharge the controller."
+        })
+    elif battery == "normal":
+        findings.append({
+            "level": "ok", "title": "Battery",
+            "detail": "Reported battery is within the normal range."
+        })
+    else:
+        findings.append({
+            "level": "info", "title": "Battery",
+            "detail": "Battery level is not currently available."
+        })
+
+    for key, title in (("gyro_vector_valid", "Gyroscope"),
+                       ("accelerometer_vector_valid", "Accelerometer")):
+        if report.get(key) is True:
+            findings.append({
+                "level": "ok", "title": title,
+                "detail": "A valid three-axis sample is available."
+            })
+        else:
+            findings.append({
+                "level": "info", "title": title,
+                "detail": "No valid three-axis sample is available in the latest observation."
+            })
+
+    if report.get("calibration_available") is True:
+        findings.append({
+            "level": "ok", "title": "Calibration",
+            "detail": "Saved gyro and accelerometer calibration offsets are present."
+        })
+    else:
+        findings.append({
+            "level": "info", "title": "Calibration",
+            "detail": "No complete saved calibration was found; calibration is optional for basic connection checks."
+        })
+
+    warnings = sum(item["level"] == "warning" for item in findings)
+    infos = sum(item["level"] == "info" for item in findings)
+    overall = "attention" if warnings else "limited_data" if infos else "looks_good"
+    return {
+        "overall": overall,
+        "warning_count": warnings,
+        "info_count": infos,
+        "findings": findings,
+    }
