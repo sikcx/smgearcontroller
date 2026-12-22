@@ -42,7 +42,8 @@ class FeatureSuiteTests(unittest.TestCase):
         self.assertIsNone(custom["click"])
         self.assertEqual(custom["home"], "start")
         for value in ({"mode": "shell"}, {"deadzone": 2},
-                      {"sensitivity": float("nan")},
+                      {"sensitivity": float("nan")}, {"response_curve": 3.0},
+                      {"invert_x": "yes"},
                       {"button_map": {"trigger": "shell"}},
                       {"button_map": {"unknown": "south"}}):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -54,6 +55,9 @@ class FeatureSuiteTests(unittest.TestCase):
         self.assertEqual(touchpad_to_stick(None), (0, 0))
         self.assertEqual(touchpad_to_stick([1023, 511.5]), (32767, 0))
         self.assertEqual(touchpad_to_stick([0, 1023]), (-23170, 23170))
+        self.assertEqual(touchpad_to_stick([1023, 511.5], invert_x=True), (-32767, 0))
+        self.assertEqual(touchpad_to_stick([767.25, 511.5], deadzone=0,
+                                           response_curve=2.0), (8192, 0))
         with self.assertRaises(ValueError):
             touchpad_to_stick([float("nan"), 0])
         with self.assertRaises(ValueError):
