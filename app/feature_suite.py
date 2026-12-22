@@ -106,7 +106,11 @@ def touchpad_to_stick(touch, sensitivity=1.0, deadzone=0.12):
     x = max(0.0, min(1023.0, float(touch[0])))
     y = max(0.0, min(1023.0, float(touch[1])))
     axis_x, axis_y = (x - 511.5) / 511.5, (y - 511.5) / 511.5
-    radius = min(1.0, math.hypot(axis_x, axis_y))
+    raw_radius = math.hypot(axis_x, axis_y)
+    if raw_radius > 1.0:
+        axis_x /= raw_radius
+        axis_y /= raw_radius
+    radius = min(1.0, raw_radius)
     if radius <= deadzone:
         return (0, 0)
     scaled_radius = min(1.0, (radius - deadzone) / max(0.001, 1.0 - deadzone)
