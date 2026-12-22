@@ -79,7 +79,7 @@ milestone refers to a separate driver implementation.
 
 - [x] Virtual gamepad uinput device, opt-in and independently enabled; never created on startup.
 - [ ] Verified button/axis layout and selectable presets.
-- [ ] Touchpad-to-stick and gyro-to-stick modes.
+- [ ] Touchpad-to-stick tuning modes (absolute position and relative movement).
 - [ ] Configurable stick deadzone, response curve and sensitivity.
 - [ ] Button remapping and chord actions.
 - [x] Device lifecycle cleanup on disable, shutdown and output errors.
