@@ -92,6 +92,12 @@ Existing opt-in implementation is retained for compatibility only. No new gamepa
 - **Later:** tray/hotkeys, accessibility improvements and VR runtime research.
 - **Parked:** virtual gamepad and Steam/SDL work.
 
+## Recently implemented controller tools
+
+- [x] Hold-to-pause Air Mouse motion clutch with safe gyro re-anchoring.
+- [x] Live touchpad observed-range diagnostics and reset.
+- [x] Legacy Air Mouse profile migration for new settings.
+
 ## Additional controller-focused ideas
 
 61. **Calibration naming** — let users name captures such as "desk", "standing" or "travel" without changing their offsets.
