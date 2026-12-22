@@ -1349,6 +1349,15 @@ class ControlWindow(Gtk.ApplicationWindow):
             self.air_live_bars[axis] = self.row(box, f"Live gyro {axis.upper()}", bar)
         self.air_widgets["enabled"] = self.row(box, "Enable gyro mouse", Gtk.CheckButton())
         self.air_widgets["enabled"].set_active(config["enabled"])
+        self.air_widgets["clutch_button"] = self.row(
+            box, "Hold button to pause pointer motion",
+            self.combo(("none", "trigger", "click", "home", "back", "vol_up", "vol_down"),
+                       config.get("clutch_button", "none")))
+        box.append(Gtk.Label(
+            label="Motion clutch: hold the selected physical button to pause pointer movement. "
+                  "The gyro timeline resets while held, preventing a cursor jump on release. "
+                  "The button's normal mapping is otherwise unchanged.",
+            xalign=0, wrap=True))
         for key, label, low, high, step in (
                 ("sensitivity", "Master sensitivity", .05, 10, .05),
                 ("x_sensitivity", "Horizontal sensitivity", .05, 10, .05),
@@ -1760,10 +1769,14 @@ class ControlWindow(Gtk.ApplicationWindow):
                 "Noise σ (raw): "
                 + " · ".join(f"{axis.upper()} {value:.1f}" for axis, value in zip("xyz", sigma))
                 + f" · {report['quality']} · {report['samples']} samples")
-        enabled = self.current_air_values().get("enabled", False)
+        air_values = self.current_air_values()
+        enabled = air_values.get("enabled", False)
+        clutch = air_values.get("clutch_button", "none")
+        clutch_held = clutch != "none" and clutch in (frame.get("buttons") or [])
+        clutch_state = " · MOTION PAUSED" if clutch_held else ""
         self.air_live_status.set_text(
             f"Gyro {'active' if magnitude > 1.0 else 'steady'} · magnitude {magnitude:.1f} · "
-            f"Air Mouse {'enabled' if enabled else 'disabled'}")
+            f"Air Mouse {'enabled' if enabled else 'disabled'}{clutch_state}")
 
     def reset_gyro_drift_monitor(self, _button):
         self.gyro_drift_monitor.reset()
