@@ -273,7 +273,7 @@ def save_feature_state(path, state):
                                          delete=False) as stream:
             temp = Path(stream.name)
             json.dump(clean, stream, indent=2, allow_nan=False)
-            stream.write("\\n")
+            stream.write("\n")
         temp.replace(path)
     finally:
         if temp:
