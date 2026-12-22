@@ -243,6 +243,8 @@ def _gyro_output_update(snapshot):
     gyro_output.update(available=True,device=gyro_device.device.path if gyro_device.device else 'uinput',error=None)
    packet=snapshot.get('packet') or {}
    physical=set(packet.get('buttons') or [])
+   clutch_button=settings.get('clutch_button','none')
+   clutch_active=clutch_button in ('trigger','click','home','back','vol_up','vol_down') and clutch_button in physical
    button_map=settings.get('mouse_buttons',{'trigger':'BTN_LEFT','click':'BTN_RIGHT'})
    allowed_mouse={'BTN_LEFT','BTN_RIGHT','BTN_MIDDLE','DISABLED'}
    wanted_buttons={code for name,code in button_map.items() if name in ('trigger','click','home','back','vol_up','vol_down') and code in allowed_mouse and code!='DISABLED' and name in physical}
@@ -258,7 +260,12 @@ def _gyro_output_update(snapshot):
    if samples is None: samples=packet.get('imu') or []
    calibration=read_cached_json(CALIBRATION,{})
    offset=calibration.get('gyroscope_offset') or {}
-   dx,dy=gyro_motion.update(samples,settings,offset)
+   if clutch_active:
+    # Discard motion while held so releasing the clutch cannot create a cursor jump.
+    gyro_motion.reset()
+    dx,dy=0,0
+   else:
+    dx,dy=gyro_motion.update(samples,settings,offset)
    if dx or dy:
     if dx: gyro_device.write(ecodes.EV_REL,ecodes.REL_X,dx)
     if dy: gyro_device.write(ecodes.EV_REL,ecodes.REL_Y,dy)
@@ -565,7 +572,7 @@ DEFAULTS = {
  'mappings': {'trigger':'BTN_LEFT','touchpad_click':'BTN_RIGHT','home':'KEY_LEFTMETA',
               'back':'KEY_BACK','volume_up':'KEY_VOLUMEUP','volume_down':'KEY_VOLUMEDOWN'},
  'advanced': {'status_port':8765,'autostart':False,'verbose':False},
- 'air_mouse': {'enabled':False,'sensitivity':1.0,'x_sensitivity':1.0,'y_sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'response_curve':1.0,'max_speed':1800.0,'invert_x':False,'invert_y':False},
+ 'air_mouse': {'enabled':False,'sensitivity':1.0,'x_sensitivity':1.0,'y_sensitivity':1.0,'smoothing':0.15,'deadzone':12.0,'response_curve':1.0,'max_speed':1800.0,'invert_x':False,'invert_y':False,'clutch_button':'none'},
  'gamepad': {'enabled':False,'deadzone':0.08,'layout':'standard'},
  'keyboard': {'enabled':False,'bindings':{'trigger':['KEY_ENTER'],'click':['KEY_SPACE'],'home':['KEY_LEFTMETA'],'back':['KEY_ESC'],'vol_up':['KEY_VOLUMEUP'],'vol_down':['KEY_VOLUMEDOWN']}},
 }
@@ -1003,6 +1010,9 @@ class Handler(BaseHTTPRequestHandler):
    if not isinstance(mouse_buttons,dict) or any(name not in ('trigger','click','home','back','vol_up','vol_down') or code not in ('BTN_LEFT','BTN_RIGHT','BTN_MIDDLE','DISABLED') for name,code in mouse_buttons.items()):
     self.send_json({'ok':False,'error':'Invalid air-mouse button mapping'},400); return
    air['mouse_buttons']=mouse_buttons
+   if air.get('clutch_button','none') not in ('none','trigger','click','home','back','vol_up','vol_down'):
+    self.send_json({'ok':False,'error':'Invalid air-mouse clutch button'},400); return
+   air['clutch_button']=air.get('clutch_button','none')
 
    try:
     air['enabled']=bool(air.get('enabled',False))
