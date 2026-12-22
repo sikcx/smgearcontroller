@@ -764,7 +764,10 @@ class ControlWindow(Gtk.ApplicationWindow):
         for key, label in (("steam", "Steam executable"), ("steamcmd", "SteamCMD"),
                            ("sdl2", "SDL2 development tools"), ("sdl3", "SDL3 development tools"),
                            ("session", "Desktop session"), ("display", "Display server"),
-                           ("steam_runtime", "Steam runtime environment")):
+                           ("steam_runtime", "Steam runtime environment"),
+                           ("sdl2_library", "SDL2 runtime library"),
+                           ("sdl3_library", "SDL3 runtime library"),
+                           ("uinput_writable", "Virtual gamepad device access")):
             value = Gtk.Label(label="Checking…", xalign=1, selectable=True)
             self.integration_values[key] = self.row(integration_box, label, value)
         refresh_integration = Gtk.Button(label="Refresh integration checks")
