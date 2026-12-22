@@ -10,6 +10,7 @@ import math
 import os
 import shutil
 import tempfile
+import subprocess
 from pathlib import Path
 
 BACKUP_FORMAT = "gvr-control-deck-backup-v2"
@@ -220,3 +221,55 @@ def read_backup(path):
     except (OSError, ValueError, TypeError) as exc:
         raise ValueError(f"Could not read backup: {exc}") from exc
     return validate_backup(payload)
+
+
+def active_application_id():
+    """Best-effort X11 active process ID; Wayland deliberately reports unavailable."""
+    if not os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return None
+    try:
+        window = subprocess.run(["xdotool", "getactivewindow"], capture_output=True,
+                                text=True, timeout=1, check=True).stdout.strip()
+        pid = subprocess.run(["xdotool", "getwindowpid", window], capture_output=True,
+                             text=True, timeout=1, check=True).stdout.strip()
+        if not pid.isdigit():
+            return None
+        return Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip()[:128] or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def load_feature_state(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError("Feature state must be an object")
+    return {
+        "gesture_actions": validate_gesture_actions(data.get("gesture_actions", {})),
+        "app_profiles": validate_app_profiles(data.get("app_profiles", {})),
+        "gamepad": validate_gamepad_config(data.get("gamepad", {})),
+    }
+
+
+def save_feature_state(path, state):
+    clean = {
+        "gesture_actions": validate_gesture_actions(state.get("gesture_actions", {})),
+        "app_profiles": validate_app_profiles(state.get("app_profiles", {})),
+        "gamepad": validate_gamepad_config(state.get("gamepad", {})),
+    }
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as stream:
+            temp = Path(stream.name)
+            json.dump(clean, stream, indent=2, allow_nan=False)
+            stream.write("\\n")
+        temp.replace(path)
+    finally:
+        if temp:
+            temp.unlink(missing_ok=True)
+    return clean
