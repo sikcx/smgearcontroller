@@ -40,6 +40,7 @@ class GestureRecognizer:
             return None
         if self.last_time is not None and timestamp < self.last_time:
             self.reset()
+            return None
         self.last_time = timestamp
         if not touching:
             if not self.active:
