@@ -24,7 +24,7 @@ release still require validation on the target Linux desktop.
 | ET-YO324 live telemetry and sensor values | Needs validation |
 | Gyro air mouse | Timestamped processing implemented and tested offline; physical tuning needs validation |
 | Standalone BLE driver | Not implemented |
-| Virtual gamepad | Experimental opt-in uinput output implemented; physical mapping and Steam/SDL acceptance need hardware validation |
+| Virtual gamepad | Experimental opt-in implementation retained for compatibility; parked, not a current development priority |
 | VR runtime bridge | Not implemented |
 
 The bundled daemon uses Bleak for BLE transport. The standalone driver entry
@@ -148,3 +148,19 @@ Added app/gesture_recognition.py with pure tap, hold and four-direction swipe cl
 - Added a native controller diagram with live observed button highlights.
 - Added complete JSON backup/restore using the existing validated local backup API plus gesture, application, gamepad and theme state.
 - Physical controller, Steam/SDL and desktop-session validation remains pending. The stable Python BLE path is unchanged.
+
+
+## Calibration history and setup readiness (2026-12-22)
+
+Added a local rolling history of the 10 most recent successful calibration captures.
+The native Calibration guide can inspect gyro/accelerometer offsets and stationary
+P90 spread, and explicitly restore a selected snapshot. Added validation and tests
+for history retention, invalid snapshots and restore selection.
+
+Added a non-invasive first-run readiness panel to Diagnostics. It checks Python,
+Bleak, optional evdev, BlueZ plus system D-Bus, desktop session and observed daemon
+state. It does not start services, install packages or open BLE connections.
+
+Virtual gamepad work is parked; existing opt-in code remains for compatibility.
+The active roadmap is focused on the physical controller, Air Mouse, touchpad,
+calibration, sensor analysis and Bluetooth reliability.
