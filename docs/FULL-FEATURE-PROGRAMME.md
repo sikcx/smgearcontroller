@@ -224,7 +224,7 @@ See [IDEA-BANK.md](IDEA-BANK.md) for 60 additional feature proposals and a stage
 
 ## Hardware validation still required
 
-- [ ] Verify the virtual gamepad appears and behaves correctly in SDL and Steam Input on CachyOS.
+- [ ] (Parked) Verify the virtual gamepad in SDL/Steam Input only if gamepad work is resumed.
 - [ ] Validate touchpad-to-stick direction, range and deadzone on the physical ET-YO324.
 - [ ] Validate X11 profile switching under real app focus changes; test Wayland fallback.
 - [ ] Validate Bluetooth recovery on dashboard-owned and externally-owned daemon setups.
@@ -236,6 +236,8 @@ Virtual gamepad work is parked. The existing opt-in code remains for compatibili
 
 ### Recently added
 
+- [x] **Air Mouse motion clutch** — choose a physical button to pause pointer motion while held; gyro integration re-anchors on release.
+- [x] **Touchpad range diagnostics** — inspect observed X/Y min/max and range coverage, with an explicit reset. Counts are labelled as UI samples, not raw BLE packets.
 - [x] **Calibration history** — retain the latest 10 successful captures, inspect raw gyro/accelerometer offsets and restore a selected snapshot.
 - [x] **First-run setup check** — non-invasive checks for Python, Bleak, evdev, BlueZ/D-Bus, desktop session and daemon status.
 
@@ -247,7 +249,7 @@ Virtual gamepad work is parked. The existing opt-in code remains for compatibili
 - [ ] **Sensor saturation warnings** — flag repeated extrema and suspicious flat-lines while clearly labelling raw counts.
 - [ ] **Connection timeline** — show scan, connect, stream, stale, reconnect and disconnect transitions from observed daemon state.
 - [ ] **Profile compare and merge** — compare Air Mouse profiles and restore individual settings without overwriting unrelated values.
-- [ ] **Motion clutch** — hold-to-enable Air Mouse motion with a visible paused state and emergency release.
+- [x] **Motion clutch** — hold a selected physical controller button to pause Air Mouse movement; reset the gyro timeline while held to avoid release jumps.
 - [ ] **Searchable action palette** — keyboard shortcut to find pages and safe app actions.
 - [ ] **Accessibility pass** — focus indicators, keyboard navigation, reduced-motion option and readable high-contrast mode.
 - [ ] **Release health page** — app version, commit, test status and separate hardware-validation status.
