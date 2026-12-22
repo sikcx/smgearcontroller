@@ -425,8 +425,15 @@ class ControlWindow(Gtk.ApplicationWindow):
             for prefix, field in (("gyro", "gyro"), ("accel", "accel")):
                 values = sample.get(field)
                 bar = self.session_sensor_bars[f"{prefix}_{axis}"]
+                value = None
                 if isinstance(values, (list, tuple)) and len(values) >= 3:
-                    value = float(values[index])
+                    try:
+                        candidate = float(values[index])
+                        if math.isfinite(candidate):
+                            value = candidate
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+                if value is not None:
                     fraction = max(0.0, min(1.0, (value + 32768.0) / 65535.0))
                     bar.set_fraction(fraction)
                     bar.set_text(f"{value:.0f}")
@@ -1766,13 +1773,13 @@ class ControlWindow(Gtk.ApplicationWindow):
         except (TypeError, ValueError):
             self.air_live_status.set_text("Gyro telemetry is invalid")
             return
+        if not all(math.isfinite(value) for value in values):
+            self.air_live_status.set_text("Gyro telemetry is non-finite")
+            return
         for axis, value in zip("xyz", values):
             bar = self.air_live_bars[axis]
             bar.set_fraction(max(0.0, min(1.0, (value + 2500.0) / 5000.0)))
             bar.set_text(f"{value:+.1f}")
-        if not all(math.isfinite(value) for value in values):
-            self.air_live_status.set_text("Gyro telemetry is non-finite")
-            return
         magnitude = math.sqrt(sum(value * value for value in values))
         self.gyro_drift_monitor.add(values)
         report = self.gyro_drift_monitor.report()
@@ -1993,9 +2000,9 @@ class ControlWindow(Gtk.ApplicationWindow):
         if isinstance(touch, (list, tuple)) and len(touch) >= 2:
             try:
                 raw_point = (float(touch[0]), float(touch[1]))
-                self.touchpad_range_tracker.add(raw_point)
-                point = (max(0.0, min(1023.0, raw_point[0])),
-                         max(0.0, min(1023.0, raw_point[1])))
+                if not self.touchpad_range_tracker.add(raw_point):
+                    raise ValueError("Touch coordinates are outside the supported range")
+                point = raw_point
                 if not self.touchpad_active:
                     self.touchpad_trail.clear()
                 self.touchpad_active = True
@@ -2003,8 +2010,9 @@ class ControlWindow(Gtk.ApplicationWindow):
                 self.touchpad_readout.set_text(
                     f"Finger detected · X {point[0]:.0f} / 1023 · Y {point[1]:.0f} / 1023")
                 self.update_touchpad_range_readout()
-            except (TypeError, ValueError):
-                self.touchpad_readout.set_text("Touch data unavailable")
+            except (TypeError, ValueError, OverflowError):
+                self.touchpad_active = False
+                self.touchpad_readout.set_text("Touch data unavailable or out of range")
         else:
             self.touchpad_active = False
             self.touchpad_readout.set_text("Touch inactive · move a finger on the controller pad")
