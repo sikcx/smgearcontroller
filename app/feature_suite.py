@@ -1,0 +1,222 @@
+"""Validated experimental feature settings and desktop integration probes.
+
+No hardware is opened by importing this module. The virtual gamepad device
+is created only after an explicit call to VirtualGamepad.enable().
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+BACKUP_FORMAT = "gvr-control-deck-backup-v2"
+GESTURES = ("tap", "hold", "swipe-left", "swipe-right", "swipe-up", "swipe-down")
+GESTURE_ACTIONS = ("none", "mouse-left-click", "mouse-right-click", "scroll-up",
+                   "scroll-down", "pause-air-mouse", "recenter-pointer")
+GAMEPAD_BUTTONS = ("south", "east", "west", "north", "left_shoulder",
+                   "right_shoulder", "select", "start", "left_stick", "right_stick")
+APP_PROFILE_DEFAULTS = {"air_mouse": {}, "gesture_actions": {}, "label": ""}
+
+
+def validate_gesture_actions(value):
+    if not isinstance(value, dict) or len(value) > len(GESTURES):
+        raise ValueError("Gesture actions must be an object with at most six entries")
+    result = {}
+    for gesture, action in value.items():
+        if gesture not in GESTURES or action not in GESTURE_ACTIONS:
+            raise ValueError(f"Unsupported gesture/action: {gesture!r} → {action!r}")
+        result[gesture] = action
+    return result
+
+
+def validate_app_profiles(value):
+    if not isinstance(value, dict) or len(value) > 50:
+        raise ValueError("Application profiles must be an object with at most 50 entries")
+    result = {}
+    for app_id, profile in value.items():
+        if (not isinstance(app_id, str) or not app_id or len(app_id) > 128
+                or any(ord(char) < 32 for char in app_id)):
+            raise ValueError("Application match must be a printable executable or desktop ID")
+        if not isinstance(profile, dict) or set(profile) - set(APP_PROFILE_DEFAULTS):
+            raise ValueError(f"Invalid application profile: {app_id}")
+        label = profile.get("label", "")
+        if not isinstance(label, str) or len(label) > 48:
+            raise ValueError("Application profile label must be at most 48 characters")
+        air = profile.get("air_mouse", {})
+        actions = validate_gesture_actions(profile.get("gesture_actions", {}))
+        if not isinstance(air, dict):
+            raise ValueError("air_mouse must be an object")
+        result[app_id] = {"label": label, "air_mouse": air, "gesture_actions": actions}
+    return result
+
+
+def validate_gamepad_config(value):
+    if not isinstance(value, dict):
+        raise ValueError("Gamepad settings must be an object")
+    enabled = value.get("enabled", False)
+    mode = value.get("mode", "disabled")
+    sensitivity = value.get("sensitivity", 1.0)
+    deadzone = value.get("deadzone", 0.12)
+    if not isinstance(enabled, bool) or mode not in ("disabled", "gyro", "touchpad", "hybrid"):
+        raise ValueError("Invalid gamepad enable state or mode")
+    if (isinstance(sensitivity, bool) or not isinstance(sensitivity, (int, float))
+            or not math.isfinite(sensitivity) or not 0.1 <= sensitivity <= 4.0):
+        raise ValueError("Gamepad sensitivity must be between 0.1 and 4.0")
+    if (isinstance(deadzone, bool) or not isinstance(deadzone, (int, float))
+            or not math.isfinite(deadzone) or not 0 <= deadzone <= 0.8):
+        raise ValueError("Gamepad deadzone must be between 0 and 0.8")
+    if enabled and mode == "disabled":
+        raise ValueError("Select gyro, touchpad or hybrid mode before enabling")
+    return {"enabled": enabled, "mode": mode, "sensitivity": float(sensitivity),
+            "deadzone": float(deadzone)}
+
+
+def integration_report():
+    """Report available desktop integration tools without launching them."""
+    return {
+        "steam": shutil.which("steam") or shutil.which("steam-runtime"),
+        "steamcmd": shutil.which("steamcmd"),
+        "sdl2": shutil.which("sdl2-config"),
+        "sdl3": shutil.which("sdl3-config"),
+        "session": os.environ.get("XDG_SESSION_TYPE", "unknown"),
+        "display": "Wayland" if os.environ.get("WAYLAND_DISPLAY") else
+                   "X11" if os.environ.get("DISPLAY") else "unknown",
+        "steam_runtime": bool(os.environ.get("STEAM_RUNTIME") or
+                             os.environ.get("STEAM_COMPAT_DATA_PATH")),
+    }
+
+
+class VirtualGamepad:
+    """Small explicit-lifecycle uinput gamepad; never opens on construction."""
+
+    def __init__(self):
+        self.device = None
+        self.error = None
+
+    @property
+    def enabled(self):
+        return self.device is not None
+
+    def enable(self):
+        if self.device is not None:
+            return {"enabled": True, "name": "GVR Control Deck Virtual Gamepad"}
+        try:
+            from evdev import UInput, ecodes as e
+            from evdev.device import AbsInfo
+            caps = {
+                e.EV_KEY: [e.BTN_SOUTH, e.BTN_EAST, e.BTN_WEST, e.BTN_NORTH,
+                           e.BTN_TL, e.BTN_TR, e.BTN_SELECT, e.BTN_START,
+                           e.BTN_THUMBL, e.BTN_THUMBR],
+                e.EV_ABS: {
+                    e.ABS_X: AbsInfo(0, -32768, 32767, 0, 0),
+                    e.ABS_Y: AbsInfo(0, -32768, 32767, 0, 0),
+                    e.ABS_RX: AbsInfo(0, -32768, 32767, 0, 0),
+                    e.ABS_RY: AbsInfo(0, -32768, 32767, 0, 0),
+                },
+            }
+            self.device = UInput(caps, name="GVR Control Deck Virtual Gamepad",
+                                 vendor=0x045e, product=0x028e, version=1)
+            self.error = None
+            return {"enabled": True, "name": self.device.name}
+        except Exception as exc:
+            self.error = str(exc)
+            self.device = None
+            raise RuntimeError(f"Could not create virtual gamepad: {exc}") from exc
+
+    def write_button(self, button, pressed):
+        if self.device is None:
+            raise RuntimeError("Virtual gamepad is disabled")
+        from evdev import ecodes as e
+        names = {"south": e.BTN_SOUTH, "east": e.BTN_EAST, "west": e.BTN_WEST,
+                 "north": e.BTN_NORTH, "left_shoulder": e.BTN_TL,
+                 "right_shoulder": e.BTN_TR, "select": e.BTN_SELECT,
+                 "start": e.BTN_START, "left_stick": e.BTN_THUMBL,
+                 "right_stick": e.BTN_THUMBR}
+        if button not in names or not isinstance(pressed, bool):
+            raise ValueError("Invalid gamepad button event")
+        self.device.write(e.EV_KEY, names[button], int(pressed))
+        self.device.syn()
+
+    def write_axis(self, axis, value):
+        if self.device is None:
+            raise RuntimeError("Virtual gamepad is disabled")
+        from evdev import ecodes as e
+        names = {"left_x": e.ABS_X, "left_y": e.ABS_Y,
+                 "right_x": e.ABS_RX, "right_y": e.ABS_RY}
+        if axis not in names or isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("Invalid gamepad axis event")
+        if not math.isfinite(value):
+            raise ValueError("Axis value must be finite")
+        self.device.write(e.EV_ABS, names[axis], max(-32768, min(32767, int(value))))
+        self.device.syn()
+
+    def disable(self):
+        device, self.device = self.device, None
+        if device is not None:
+            device.close()
+        return {"enabled": False}
+
+
+def make_backup(settings, profiles, calibration, daemon_config="",
+                gesture_actions=None, app_profiles=None, gamepad=None, theme=None):
+    payload = {
+        "format": BACKUP_FORMAT,
+        "settings": settings,
+        "profiles": profiles,
+        "calibration": calibration,
+        "daemon_config": daemon_config if isinstance(daemon_config, str) else "",
+        "gesture_actions": validate_gesture_actions(gesture_actions or {}),
+        "app_profiles": validate_app_profiles(app_profiles or {}),
+        "gamepad": validate_gamepad_config(gamepad or {}),
+        "theme": theme if theme in ("Purple", "Red", "Matrix AMOLED", "The Classic") else "Purple",
+    }
+    if not all(isinstance(item, dict) for item in (settings, profiles, calibration)):
+        raise ValueError("Settings, profiles and calibration must be objects")
+    return payload
+
+
+def validate_backup(payload):
+    if not isinstance(payload, dict) or payload.get("format") not in (
+            BACKUP_FORMAT, "gearvr-control-center-backup-v1"):
+        raise ValueError("Unsupported GVR Control Deck backup")
+    for key in ("settings", "profiles", "calibration"):
+        if not isinstance(payload.get(key), dict):
+            raise ValueError(f"Backup is missing {key}")
+    if len(payload["profiles"]) > 50:
+        raise ValueError("Backup contains too many profiles")
+    validate_gesture_actions(payload.get("gesture_actions", {}))
+    validate_app_profiles(payload.get("app_profiles", {}))
+    validate_gamepad_config(payload.get("gamepad", {}))
+    config = payload.get("daemon_config", "")
+    if not isinstance(config, str) or len(config) > 50000 or "\x00" in config:
+        raise ValueError("Invalid daemon configuration in backup")
+    return payload
+
+
+def write_backup(path, payload):
+    payload = validate_backup(payload)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as stream:
+            temp = Path(stream.name)
+            json.dump(payload, stream, indent=2, allow_nan=False)
+            stream.write("\n")
+        temp.replace(path)
+    finally:
+        if temp:
+            temp.unlink(missing_ok=True)
+    return path
+
+
+def read_backup(path):
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError) as exc:
+        raise ValueError(f"Could not read backup: {exc}") from exc
+    return validate_backup(payload)
