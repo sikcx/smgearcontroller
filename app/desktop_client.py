@@ -180,8 +180,15 @@ class DesktopClient:
                         break
                 else:
                     raise ValueError("Status stream ended before calibration completed")
-                save_calibration(samples[-500:])
-                result = {"ok": True, "message": "Stationary calibration saved."}
+                calibration = save_calibration(samples[-500:])
+                quality = calibration["stationary_quality"]
+                gyro_spread = max(quality["gyroscope_raw"][axis]["p90_deviation"] for axis in "xyz")
+                accel_spread = max(quality["accelerometer_raw"][axis]["p90_deviation"] for axis in "xyz")
+                result = {"ok": True, "message": (
+                    f"Calibration saved · {calibration['samples']} samples · "
+                    f"gyro P90 spread ≤ {gyro_spread:.1f} raw · "
+                    f"accel P90 spread ≤ {accel_spread:.1f} raw. "
+                    "Values are uncalibrated raw counts.")}
             except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError,
                     http.client.HTTPException, urllib.error.URLError) as exc:
                 result = {"ok": False, "message": str(exc)}
