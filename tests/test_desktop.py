@@ -325,7 +325,7 @@ class DesktopBackendTests(unittest.TestCase):
             root = Path(directory)
             with patch.object(dc, "CALIBRATION", root / "calibration.json"), \
                  patch.object(dc, "CALIBRATION_HISTORY", root / "history.json"):
-                for base in (1, 2, 3):
+                for base in range(1, 13):
                     samples = [
                         {"timestamp_raw": i, "gyroscope_raw": {
                             "x": base, "y": base + 1, "z": base + 2},
@@ -334,10 +334,11 @@ class DesktopBackendTests(unittest.TestCase):
                     ]
                     dc.save_calibration(samples)
                 history = dc.load_calibration_history()
-                self.assertEqual(len(history), 3)
-                self.assertEqual(history[0]["gyroscope_offset"]["x"], 3)
-                restored = dc.restore_calibration_snapshot(2)
-                self.assertEqual(restored["gyroscope_offset"]["x"], 1)
+                self.assertEqual(len(history), dc.CALIBRATION_HISTORY_LIMIT)
+                self.assertEqual(history[0]["gyroscope_offset"]["x"], 12)
+                self.assertEqual(history[-1]["gyroscope_offset"]["x"], 3)
+                restored = dc.restore_calibration_snapshot(9)
+                self.assertEqual(restored["gyroscope_offset"]["x"], 3)
                 active = json.loads((root / "calibration.json").read_text())
                 self.assertEqual(active["gyroscope_offset"]["x"], 1)
 
@@ -357,4 +358,11 @@ class DesktopBackendTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     dc.load_calibration_history()
                 self.assertFalse(active.exists())
+                history.write_text(json.dumps({"snapshots": [{
+                    "samples": True, "updated": 1,
+                    "gyroscope_offset": {"x": 0, "y": 0, "z": 0},
+                    "accelerometer_offset": {"x": 0, "y": 0, "z": 0},
+                    "stationary_quality": {}}]}))
+                with self.assertRaises(ValueError):
+                    dc.load_calibration_history()
 
