@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import ctypes.util
 import os
 import shutil
 import tempfile
@@ -90,6 +91,9 @@ def integration_report():
                    "X11" if os.environ.get("DISPLAY") else "unknown",
         "steam_runtime": bool(os.environ.get("STEAM_RUNTIME") or
                              os.environ.get("STEAM_COMPAT_DATA_PATH")),
+        "sdl2_library": ctypes.util.find_library("SDL2"),
+        "sdl3_library": ctypes.util.find_library("SDL3"),
+        "uinput_writable": os.access("/dev/uinput", os.W_OK),
     }
 
 
