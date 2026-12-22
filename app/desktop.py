@@ -7,6 +7,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
+import urllib.error
+from pathlib import Path
 from collections import deque
 
 try:
@@ -28,6 +31,9 @@ from .desktop_navigation import Navigation
 from .profile_store import load_profiles, save_profile, delete_profile
 from .version import APP_NAME, VERSION, read_build_info
 from .gyro_drift import GyroDriftMonitor
+from .feature_suite import (VirtualGamepad, active_application_id, integration_report,
+                             load_feature_state, make_backup, read_backup, save_feature_state,
+                             validate_backup, write_backup, GESTURES, GESTURE_ACTIONS)
 
 
 class ControlWindow(Gtk.ApplicationWindow):
@@ -115,6 +121,11 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.last_output_event_count = 0
         self.output_event_lines = deque(maxlen=40)
         self._seen_output_events = set()
+        self.feature_state_path = Path.home() / ".config" / "gearvr-control-center" / "feature-state.json"
+        self.feature_state = load_feature_state(self.feature_state_path)
+        self.virtual_gamepad = VirtualGamepad()
+        self.last_profile_app = None
+        self.last_profile_check = 0.0
         self.client = DesktopClient(self.queue_frame, self.queue_error)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -194,6 +205,8 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.make_air_page()
         self.make_calibration_guide_page()
         self.make_input_page()
+        self.make_controller_illustration_page()
+        self.make_feature_suite_pages()
         self.make_testing_page()
         self.connect("close-request", self.close_requested)
         self.client.start()
@@ -603,6 +616,333 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.dashboard_hint.set_text(
             "Live readings are updating." if state.casefold() == "connected"
             else "Daemon is running; wake or reconnect the controller.")
+
+    def make_controller_illustration_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Controller", "Controller diagram",
+                           "live illustration physical buttons trigger home back volume touchpad")
+        box.append(Gtk.Label(
+            label="Button highlights reflect the latest daemon status frame. "
+                  "This is an observed state view, not a packet-level hardware test.",
+            xalign=0, wrap=True))
+        self.controller_diagram = Gtk.DrawingArea()
+        self.controller_diagram.set_content_width(620)
+        self.controller_diagram.set_content_height(300)
+        self.controller_diagram.set_hexpand(True)
+        self.controller_diagram.set_draw_func(self.draw_controller_diagram)
+        box.append(self.controller_diagram)
+        self.controller_button_status = Gtk.Label(label="Waiting for controller state…", xalign=0)
+        box.append(self.controller_button_status)
+
+    def draw_controller_diagram(self, _area, cr, width, height, _data=None):
+        buttons = set((self.last_frame or {}).get("buttons") or [])
+        cr.set_source_rgba(.055, .065, .085, 1)
+        cr.rectangle(0, 0, width, height)
+        cr.fill()
+        cr.set_line_width(2)
+        # Simplified original top-down controller silhouette.
+        cr.set_source_rgba(.28, .30, .36, 1)
+        cr.move_to(width*.18, height*.25)
+        cr.curve_to(width*.10, height*.28, width*.10, height*.70, width*.24, height*.78)
+        cr.line_to(width*.76, height*.78)
+        cr.curve_to(width*.90, height*.70, width*.90, height*.28, width*.82, height*.25)
+        cr.close_path()
+        cr.fill_preserve()
+        cr.set_source_rgba(.55, .58, .66, .8)
+        cr.stroke()
+        layout = (
+            ("vol_up", "VOL +", .25, .34), ("home", "HOME", .50, .32),
+            ("back", "BACK", .50, .48), ("vol_down", "VOL −", .25, .62),
+            ("trigger", "TRIGGER", .75, .34), ("click", "TOUCH CLICK", .75, .62))
+        for key, label, x, y in layout:
+            active = key in buttons
+            cr.set_source_rgba(.50, .20, .85, .95) if active else cr.set_source_rgba(.12, .14, .19, 1)
+            cr.arc(width*x, height*y, 25, 0, math.tau)
+            cr.fill_preserve()
+            cr.set_source_rgba(.90, .82, 1, 1) if active else cr.set_source_rgba(.68, .70, .76, 1)
+            cr.stroke()
+            cr.set_source_rgba(1, 1, 1, 1)
+            cr.select_font_face("Sans", 0, 1)
+            cr.set_font_size(10)
+            ext = cr.text_extents(label)
+            cr.move_to(width*x-ext.width/2, height*y+ext.height/2)
+            cr.show_text(label)
+        cr.set_source_rgba(.20, .24, .30, 1)
+        cr.arc(width*.50, height*.68, 31, 0, math.tau)
+        cr.fill()
+
+    def make_feature_suite_pages(self):
+        # Gesture editor stores allowlisted actions. Live execution remains gated
+        # until physical touchpad contact/coordinate semantics are validated.
+        gesture_page, gesture_box = self.page()
+        self.tabs.add_page(gesture_page, "Input controls", "Gesture actions",
+                           "tap hold swipe left right up down configure bind actions")
+        gesture_box.append(Gtk.Label(
+            label="Choose an action for each gesture. These bindings are saved locally; "
+                  "live execution is not enabled until touchpad contact semantics are verified.",
+            xalign=0, wrap=True))
+        self.gesture_widgets = {}
+        for gesture in GESTURES:
+            picker = Gtk.DropDown.new_from_strings(list(GESTURE_ACTIONS))
+            current = self.feature_state["gesture_actions"].get(gesture, "none")
+            picker.set_selected(GESTURE_ACTIONS.index(current))
+            self.gesture_widgets[gesture] = picker
+            self.row(gesture_box, gesture.replace("-", " ").title(), picker)
+        save_gestures = Gtk.Button(label="Save gesture bindings")
+        save_gestures.connect("clicked", self.save_gesture_bindings)
+        gesture_box.append(save_gestures)
+        self.gesture_status = Gtk.Label(label="Gesture actions are stored but not yet active.", xalign=0, wrap=True)
+        gesture_box.append(self.gesture_status)
+
+        app_page, app_box = self.page()
+        self.tabs.add_page(app_page, "Profiles", "Per-application profiles",
+                           "application executable app id process auto profile switch steam game")
+        app_box.append(Gtk.Label(
+            label="Save the current Air Mouse settings against an application executable name. "
+                  "Automatic detection currently works on X11 when xdotool is installed; "
+                  "Wayland requires a supported window-identity portal.",
+            xalign=0, wrap=True))
+        self.app_id_entry = Gtk.Entry(placeholder_text="Executable name, e.g. steam")
+        self.row(app_box, "Application ID", self.app_id_entry)
+        self.app_profile_label = Gtk.Entry(placeholder_text="Profile label")
+        self.row(app_box, "Profile label", self.app_profile_label)
+        app_actions = Gtk.Box(spacing=8)
+        detect = Gtk.Button(label="Detect active app")
+        detect.connect("clicked", self.detect_active_app)
+        save_app = Gtk.Button(label="Save current Air Mouse profile")
+        save_app.connect("clicked", self.save_app_profile)
+        app_actions.append(detect)
+        app_actions.append(save_app)
+        app_box.append(app_actions)
+        self.app_profile_status = Gtk.Label(label="No application profile selected.", xalign=0, wrap=True)
+        app_box.append(self.app_profile_status)
+        self.app_profile_list = Gtk.Label(label="", xalign=0, wrap=True, selectable=True)
+        app_box.append(self.app_profile_list)
+        self.refresh_app_profile_list()
+
+        game_page, game_box = self.page()
+        self.tabs.add_page(game_page, "Input devices", "Virtual gamepad",
+                           "uinput controller xbox gamepad opt in steam sdl")
+        game_box.append(Gtk.Label(
+            label="Experimental uinput gamepad. It creates a separate virtual device only "
+                  "when you explicitly press Enable. Controller-to-gamepad mapping is not "
+                  "connected yet; use it only to verify that Linux can create the device.",
+            xalign=0, wrap=True))
+        self.gamepad_status = Gtk.Label(label="Virtual gamepad disabled.", xalign=0, wrap=True)
+        game_box.append(self.gamepad_status)
+        game_actions = Gtk.Box(spacing=8)
+        enable = Gtk.Button(label="Enable virtual gamepad")
+        enable.add_css_class("suggested-action")
+        enable.connect("clicked", self.enable_virtual_gamepad)
+        disable = Gtk.Button(label="Disable virtual gamepad")
+        disable.connect("clicked", self.disable_virtual_gamepad)
+        game_actions.append(enable)
+        game_actions.append(disable)
+        game_box.append(game_actions)
+        game_box.append(Gtk.Label(
+            label="The virtual device is always closed when the desktop app exits. "
+                  "It does not open Bluetooth or send commands to the physical controller.",
+            xalign=0, wrap=True))
+
+        integration_page, integration_box = self.page()
+        self.tabs.add_page(integration_page, "Integration", "Steam & SDL",
+                           "steam sdl gamepad compatibility diagnostics wayland x11")
+        integration_box.append(Gtk.Label(
+            label="Read-only environment checks. Detection does not guarantee that a game "
+                  "will accept the virtual device; verify through Steam Input or an SDL gamepad tester.",
+            xalign=0, wrap=True))
+        self.integration_values = {}
+        for key, label in (("steam", "Steam executable"), ("steamcmd", "SteamCMD"),
+                           ("sdl2", "SDL2 development tools"), ("sdl3", "SDL3 development tools"),
+                           ("session", "Desktop session"), ("display", "Display server"),
+                           ("steam_runtime", "Steam runtime environment")):
+            value = Gtk.Label(label="Checking…", xalign=1, selectable=True)
+            self.integration_values[key] = self.row(integration_box, label, value)
+        refresh_integration = Gtk.Button(label="Refresh integration checks")
+        refresh_integration.connect("clicked", self.refresh_integration_report)
+        integration_box.append(refresh_integration)
+        self.refresh_integration_report()
+
+        bluetooth_page, bluetooth_box = self.page()
+        self.tabs.add_page(bluetooth_page, "Controller", "Bluetooth recovery",
+                           "bluetooth reconnect restart daemon connection stale recovery")
+        bluetooth_box.append(Gtk.Label(
+            label="The Python BLE daemon remains the sole owner of the physical connection. "
+                  "Reconnect requests restart the owned daemon; they never create a second BLE client.",
+            xalign=0, wrap=True))
+        self.bluetooth_status = Gtk.Label(label="Waiting for daemon status…", xalign=0, wrap=True)
+        bluetooth_box.append(self.bluetooth_status)
+        reconnect = Gtk.Button(label="Request controller reconnect")
+        reconnect.add_css_class("suggested-action")
+        reconnect.connect("clicked", self.request_controller_reconnect)
+        bluetooth_box.append(reconnect)
+        bluetooth_box.append(Gtk.Label(
+            label="If another service owns the daemon, its owner must perform the reconnect. "
+                  "The app will not kill or adopt an external BLE process.",
+            xalign=0, wrap=True))
+
+        backup_page, backup_box = self.page()
+        self.tabs.add_page(backup_page, "Settings", "Backup & restore",
+                           "export import backup restore all settings calibration profiles json")
+        backup_box.append(Gtk.Label(
+            label="Export or restore the complete dashboard backup: settings, daemon config, "
+                  "Air Mouse profiles, calibration and experimental feature profiles.",
+            xalign=0, wrap=True))
+        export_button = Gtk.Button(label="Export complete backup…")
+        export_button.connect("clicked", self.choose_backup_export)
+        import_button = Gtk.Button(label="Import backup…")
+        import_button.connect("clicked", self.choose_backup_import)
+        backup_box.append(export_button)
+        backup_box.append(import_button)
+        self.backup_status = Gtk.Label(label="Backups are local JSON files.", xalign=0, wrap=True)
+        backup_box.append(self.backup_status)
+
+    def save_gesture_bindings(self, _button):
+        try:
+            actions = {name: GESTURE_ACTIONS[picker.get_selected()]
+                       for name, picker in self.gesture_widgets.items()}
+            state = dict(self.feature_state, gesture_actions=actions)
+            self.feature_state = save_feature_state(self.feature_state_path, state)
+            self.gesture_status.set_text("Gesture bindings saved. Live execution remains disabled pending hardware validation.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.gesture_status.set_text(f"Could not save gesture bindings: {exc}")
+
+    def detect_active_app(self, _button):
+        app_id = active_application_id()
+        self.app_id_entry.set_text(app_id or "")
+        self.app_profile_status.set_text(
+            f"Detected active application: {app_id}" if app_id else
+            "Active app detection unavailable. X11 + xdotool is required; Wayland intentionally reports unavailable.")
+
+    def save_app_profile(self, _button):
+        app_id = self.app_id_entry.get_text().strip()
+        try:
+            profiles = dict(self.feature_state["app_profiles"])
+            profiles[app_id] = {"label": self.app_profile_label.get_text().strip(),
+                                "air_mouse": self.current_air_values(),
+                                "gesture_actions": self.feature_state["gesture_actions"]}
+            self.feature_state = save_feature_state(
+                self.feature_state_path, dict(self.feature_state, app_profiles=profiles))
+            self.refresh_app_profile_list()
+            self.app_profile_status.set_text(f"Saved profile for {app_id}.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.app_profile_status.set_text(f"Could not save application profile: {exc}")
+
+    def refresh_app_profile_list(self):
+        profiles = self.feature_state.get("app_profiles", {})
+        self.app_profile_list.set_text("\\n".join(
+            f"{app_id} · {profile.get('label') or 'Unnamed'}"
+            for app_id, profile in sorted(profiles.items())) or "No application profiles saved.")
+
+    def apply_active_app_profile(self, frame):
+        now = time.monotonic()
+        if now - self.last_profile_check < 1.5:
+            return
+        self.last_profile_check = now
+        app_id = active_application_id()
+        if app_id == self.last_profile_app:
+            return
+        self.last_profile_app = app_id
+        profile = self.feature_state.get("app_profiles", {}).get(app_id)
+        if profile and profile.get("air_mouse"):
+            try:
+                save_air(profile["air_mouse"])
+                self.app_profile_status.set_text(
+                    f"Active application profile: {profile.get('label') or app_id}")
+            except (OSError, ValueError, TypeError) as exc:
+                self.app_profile_status.set_text(f"Profile could not be applied: {exc}")
+
+    def enable_virtual_gamepad(self, _button):
+        try:
+            result = self.virtual_gamepad.enable()
+            self.gamepad_status.set_text(
+                f"Created: {result['name']} · waiting for a verified controller mapping.")
+        except (RuntimeError, OSError) as exc:
+            self.gamepad_status.set_text(f"Could not enable virtual gamepad: {exc}")
+
+    def disable_virtual_gamepad(self, _button):
+        try:
+            self.virtual_gamepad.disable()
+            self.gamepad_status.set_text("Virtual gamepad disabled and device closed.")
+        except OSError as exc:
+            self.gamepad_status.set_text(f"Gamepad close error: {exc}")
+
+    def refresh_integration_report(self, _button=None):
+        report = integration_report()
+        for key, value in report.items():
+            shown = ("Available" if value else "Not detected") if key in ("steam_runtime",) else (value or "Not found")
+            self.integration_values[key].set_text(str(shown))
+
+    def request_controller_reconnect(self, _button):
+        self.bluetooth_status.set_text("Requesting restart through the existing daemon owner…")
+        self.control("restart")
+
+    def choose_backup_export(self, _button):
+        chooser = Gtk.FileChooserNative.new("Export GVR Control Deck backup", self,
+                                             Gtk.FileChooserAction.SAVE, "Export", "Cancel")
+        chooser.set_current_name("gvr-control-deck-backup.json")
+        chooser.connect("response", self.backup_export_response)
+        chooser.show()
+
+    def backup_export_response(self, chooser, response):
+        if response != Gtk.ResponseType.ACCEPT:
+            return
+        file = chooser.get_file()
+        path = file.get_path() if file else None
+        if not path:
+            self.backup_status.set_text("Choose a local file path.")
+            return
+        try:
+            request = urllib.request.Request("http://127.0.0.1:8766/api/export")
+            with urllib.request.urlopen(request, timeout=4) as response_stream:
+                base = json.loads(response_stream.read())
+            payload = make_backup(base.get("settings", {}), base.get("profiles", {}),
+                                  base.get("calibration", {}), base.get("daemon_config", ""),
+                                  self.feature_state["gesture_actions"],
+                                  self.feature_state["app_profiles"],
+                                  self.feature_state["gamepad"], self.current_theme)
+            write_backup(path, payload)
+            self.backup_status.set_text(f"Backup exported: {path}")
+        except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as exc:
+            self.backup_status.set_text(f"Export failed: {exc}")
+
+    def choose_backup_import(self, _button):
+        chooser = Gtk.FileChooserNative.new("Import GVR Control Deck backup", self,
+                                             Gtk.FileChooserAction.OPEN, "Import", "Cancel")
+        chooser.connect("response", self.backup_import_response)
+        chooser.show()
+
+    def backup_import_response(self, chooser, response):
+        if response != Gtk.ResponseType.ACCEPT:
+            return
+        file = chooser.get_file()
+        path = file.get_path() if file else None
+        if not path:
+            self.backup_status.set_text("Choose a local backup file.")
+            return
+        try:
+            payload = read_backup(path)
+            legacy = {key: payload[key] for key in
+                      ("settings", "profiles", "calibration", "daemon_config")}
+            legacy["format"] = "gearvr-control-center-backup-v1"
+            request = urllib.request.Request(
+                "http://127.0.0.1:8766/api/import",
+                data=json.dumps(legacy, allow_nan=False).encode("utf-8"),
+                headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(request, timeout=8) as response_stream:
+                result = json.loads(response_stream.read())
+            if not result.get("ok"):
+                raise ValueError(result.get("error", "Backup restore was rejected"))
+            self.feature_state = save_feature_state(self.feature_state_path, {
+                "gesture_actions": payload.get("gesture_actions", {}),
+                "app_profiles": payload.get("app_profiles", {}),
+                "gamepad": payload.get("gamepad", {})})
+            if payload.get("theme") in ("Purple", "Red", "Matrix AMOLED", "The Classic"):
+                self.apply_theme(payload["theme"])
+            self.backup_status.set_text(
+                "Backup restored. Restart the daemon if prompted; imported profiles are now available.")
+        except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as exc:
+            self.backup_status.set_text(f"Import failed: {exc}")
 
     def make_testing_page(self):
         page, box = self.page()
@@ -1243,7 +1583,16 @@ class ControlWindow(Gtk.ApplicationWindow):
         if self.closing or not frame:
             return False
         self.last_frame = frame
+        self.apply_active_app_profile(frame)
         self.update_dashboard(frame)
+        if hasattr(self, "controller_diagram"):
+            self.controller_diagram.queue_draw()
+            self.controller_button_status.set_text(
+                "Pressed: " + (", ".join(frame.get("buttons") or []) or "none"))
+        if hasattr(self, "bluetooth_status"):
+            self.bluetooth_status.set_text(
+                f"Daemon: {frame.get('owner', 'unknown')} · Controller: {frame.get('state', 'unknown')} · "
+                f"Rate: {frame.get('rate', 0)} packets/s")
         self.update_session_monitor(frame)
         self.update_output_event_log(frame)
         touch = frame.get("touch")
@@ -1289,6 +1638,10 @@ class ControlWindow(Gtk.ApplicationWindow):
     def close_requested(self, _window):
         self.closing = True
         self.client.close()
+        try:
+            self.virtual_gamepad.disable()
+        except OSError:
+            pass
         return False
 
 
