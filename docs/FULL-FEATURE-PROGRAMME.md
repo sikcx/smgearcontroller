@@ -78,9 +78,9 @@ milestone refers to a separate driver implementation.
 ## Virtual gamepad
 
 - [x] Virtual gamepad uinput device, opt-in and independently enabled; never created on startup.
-- [ ] Verified button/axis layout and selectable presets.
+- [ ] Verify button/axis layout on the physical ET-YO324;\n- [x] Xbox-style, Nintendo-style and trigger-only mapping presets.
 - [ ] Touchpad-to-stick tuning modes (absolute position and relative movement).
-- [ ] Configurable stick deadzone and sensitivity; response curve remains pending.
+- [x] Configurable stick deadzone, sensitivity, response curve and per-axis inversion.
 - [x] Physical button remapping editor with unmapped option and restore-defaults action.\n- [ ] Chord actions.
 - [x] Device lifecycle cleanup on disable, shutdown and output errors.
 - [x] Read-only Steam, SDL2/SDL3, session type and uinput permission checks; real Steam/SDL testing pending.
@@ -235,10 +235,10 @@ The current baseline remains an explicit opt-in uinput gamepad: physical buttons
 ### Next implementation milestones
 
 - [x] **Virtual gamepad live test panel** — show live mapped buttons and left-stick values while the opt-in device is enabled.
-- [ ] **Controller layout presets** — generic gamepad and Xbox-style layouts, with a clear display of each physical-to-virtual mapping.
+- [x] **Controller layout presets** — Xbox-style, Nintendo-style and trigger-only mapping presets.
 - [x] **Button remapping editor** — remap trigger, touchpad click, home, back and volume buttons, including unmapped and restore-defaults.
-- [ ] **Touchpad stick tuning** — adjustable deadzone and sensitivity are implemented; axis inversion, response curve and dedicated preview remain pending.
-- [ ] **Game/application profiles** — save separate button and stick settings per executable, show the active profile and provide a manual override.
+- [x] **Touchpad stick tuning** — adjustable deadzone, sensitivity, response curve and X/Y inversion.
+- [x] **Game/application profiles** — save and auto-apply button/stick settings alongside Air Mouse settings for detected executables on supported X11 sessions.
 - [ ] **Gamepad diagnostics** — report whether uinput is writable, whether the virtual device exists, and whether SDL can enumerate it; distinguish detected from verified.
 - [ ] **Steam Input validation guide** — a short in-app checklist for restarting Steam, checking controller enumeration and avoiding duplicate input.
 - [ ] **Calibration wizard improvements** — guided stillness countdown, progress, retry, preview and explicit save; never silently replace existing calibration.
