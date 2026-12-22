@@ -124,6 +124,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.feature_state_path = Path.home() / ".config" / "gearvr-control-center" / "feature-state.json"
         self.feature_state = load_feature_state(self.feature_state_path)
         self.virtual_gamepad = VirtualGamepad()
+        self.gamepad_pressed = set()
         self.last_profile_app = None
         self.last_profile_check = 0.0
         self.client = DesktopClient(self.queue_frame, self.queue_error)
@@ -852,17 +853,51 @@ class ControlWindow(Gtk.ApplicationWindow):
             except (OSError, ValueError, TypeError) as exc:
                 self.app_profile_status.set_text(f"Profile could not be applied: {exc}")
 
+    def sync_virtual_gamepad(self, frame):
+        if not self.virtual_gamepad.enabled:
+            return
+        mapping = {"trigger": "south", "click": "east", "home": "start",
+                   "back": "select", "vol_up": "right_shoulder",
+                   "vol_down": "left_shoulder"}
+        pressed = set(frame.get("buttons") or [])
+        wanted = {pad for physical, pad in mapping.items() if physical in pressed}
+        try:
+            for button in sorted(self.gamepad_pressed - wanted):
+                self.virtual_gamepad.write_button(button, False)
+            for button in sorted(wanted - self.gamepad_pressed):
+                self.virtual_gamepad.write_button(button, True)
+            self.gamepad_pressed = wanted
+            touch = frame.get("touch")
+            if isinstance(touch, (list, tuple)) and len(touch) >= 2:
+                x = max(0.0, min(1023.0, float(touch[0])))
+                y = max(0.0, min(1023.0, float(touch[1])))
+                axis_x, axis_y = x - 511.5, y - 511.5
+                radius = math.hypot(axis_x, axis_y)
+                if radius < 60:
+                    axis_x = axis_y = 0.0
+                self.virtual_gamepad.write_axis("left_x", axis_x * 64)
+                self.virtual_gamepad.write_axis("left_y", axis_y * 64)
+            else:
+                self.virtual_gamepad.write_axis("left_x", 0)
+                self.virtual_gamepad.write_axis("left_y", 0)
+        except (RuntimeError, OSError, ValueError, TypeError) as exc:
+            self.virtual_gamepad.disable()
+            self.gamepad_pressed.clear()
+            self.gamepad_status.set_text(f"Gamepad output stopped safely: {exc}")
+
     def enable_virtual_gamepad(self, _button):
         try:
             result = self.virtual_gamepad.enable()
+            self.gamepad_pressed.clear()
             self.gamepad_status.set_text(
-                f"Created: {result['name']} · waiting for a verified controller mapping.")
+                f"Created: {result['name']} · touchpad → left stick; buttons → gamepad buttons.")
         except (RuntimeError, OSError) as exc:
             self.gamepad_status.set_text(f"Could not enable virtual gamepad: {exc}")
 
     def disable_virtual_gamepad(self, _button):
         try:
             self.virtual_gamepad.disable()
+            self.gamepad_pressed.clear()
             self.gamepad_status.set_text("Virtual gamepad disabled and device closed.")
         except OSError as exc:
             self.gamepad_status.set_text(f"Gamepad close error: {exc}")
@@ -1293,6 +1328,13 @@ class ControlWindow(Gtk.ApplicationWindow):
         capture.add_css_class("suggested-action")
         capture.connect("clicked", self.calibrate)
         box.append(capture)
+        self.calibration_progress = Gtk.ProgressBar(show_text=True)
+        self.calibration_progress.set_fraction(0)
+        self.calibration_progress.set_text("Ready")
+        box.append(self.calibration_progress)
+        self.calibration_progress_label = Gtk.Label(
+            label="Calibration has not started.", xalign=0, wrap=True)
+        box.append(self.calibration_progress_label)
         box.append(Gtk.Label(
             label="Calibration records sensor offsets; it does not prove the axis directions "
                   "or physical sensor units are correct.",
@@ -1536,9 +1578,23 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.action_label.set_text(action.title() + " requested…")
         self.client.action(action, lambda result: GLib.idle_add(self.show_result, result))
 
+    def update_calibration_progress(self, progress):
+        elapsed = min(5.0, max(0.0, 5.0 - progress.get("remaining", 5.0)))
+        self.calibration_progress.set_fraction(elapsed / 5.0)
+        self.calibration_progress.set_text(f"Capturing · {elapsed:.1f} / 5.0 s")
+        self.calibration_progress_label.set_text(
+            f"Unique samples collected: {progress.get('samples', 0)}. Keep the controller still.")
+        return False
+
     def calibrate(self, _button):
-        self.action_label.set_text("Hold the controller still for 5 seconds…")
-        self.client.calibrate(lambda result: GLib.idle_add(self.show_result, result))
+        self.calibration_progress.set_fraction(0)
+        self.calibration_progress.set_text("Starting…")
+        self.calibration_progress_label.set_text("Hold the controller still on a stable surface.")
+        self.action_label.set_text("Calibration capture started…")
+        self.client.calibrate(
+            lambda result: GLib.idle_add(self.show_result, result),
+            progress_callback=lambda progress: GLib.idle_add(
+                self.update_calibration_progress, progress))
 
     def show_result(self, result):
         if not self.closing:
@@ -1584,6 +1640,7 @@ class ControlWindow(Gtk.ApplicationWindow):
             return False
         self.last_frame = frame
         self.apply_active_app_profile(frame)
+        self.sync_virtual_gamepad(frame)
         self.update_dashboard(frame)
         if hasattr(self, "controller_diagram"):
             self.controller_diagram.queue_draw()
@@ -1640,6 +1697,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.client.close()
         try:
             self.virtual_gamepad.disable()
+            self.gamepad_pressed.clear()
         except OSError:
             pass
         return False
