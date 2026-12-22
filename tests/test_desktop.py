@@ -340,7 +340,7 @@ class DesktopBackendTests(unittest.TestCase):
                 restored = dc.restore_calibration_snapshot(9)
                 self.assertEqual(restored["gyroscope_offset"]["x"], 3)
                 active = json.loads((root / "calibration.json").read_text())
-                self.assertEqual(active["gyroscope_offset"]["x"], 1)
+                self.assertEqual(active["gyroscope_offset"]["x"], 3)
 
     def test_calibration_history_rejects_invalid_restore_index_and_corrupt_data(self):
         from app import desktop_client as dc
