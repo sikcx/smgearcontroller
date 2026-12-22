@@ -200,3 +200,10 @@ Only mark a feature complete after its code, tests and required hardware validat
 - [ ] Validate event labels and calibration feedback against a physical controller session.
 
 See [IDEA-BANK.md](IDEA-BANK.md) for 60 additional feature proposals and a staged build order.
+
+
+## Gesture recognition core (2026-12-22)
+
+- [x] Add a pure offline classifier for tap, hold and four directional swipes with bounded thresholds and invalid/backwards-clock handling.
+- [x] Unit tests for gesture classes, slop, invalid samples and timestamp re-anchoring.
+- [ ] Do not connect the classifier to live controller input until touch contact semantics and coordinate scaling are validated on the ET-YO324.
