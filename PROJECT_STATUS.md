@@ -188,3 +188,13 @@ The application version is now 0.6.0. This is a minor pre-1.0 feature release
 covering the read-only 30-point controller health report and the latest
 controller diagnostics work. The About page reads this value directly from
 `app/version.py`; no separate manual UI version needs to be maintained.
+
+
+## GVR Control Deck 0.7.0 — controller health assessment (2026-12-23)
+
+- Added a cautious health-assessment layer over the existing 30-point read-only report.
+- Findings distinguish warnings from missing/unknown information and include practical next steps for connection, stream freshness, low battery, sensor availability and calibration.
+- Added a copy-report action so the complete assessment and raw observed diagnostics can be pasted into support requests.
+- Report text includes the application version. The feature uses only telemetry already collected by the desktop UI; it does not create another BLE connection or emit controller input.
+- Missing telemetry is explicitly treated as limited information rather than proof of hardware failure.
+- Physical ET-YO324 validation remains outstanding.
