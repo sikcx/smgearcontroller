@@ -22,7 +22,7 @@ GESTURE_ACTIONS = ("none", "mouse-left-click", "mouse-right-click", "scroll-up",
                    "scroll-down", "pause-air-mouse", "recenter-pointer")
 GAMEPAD_BUTTONS = ("south", "east", "west", "north", "left_shoulder",
                    "right_shoulder", "select", "start", "left_stick", "right_stick")
-APP_PROFILE_DEFAULTS = {"air_mouse": {}, "gesture_actions": {}, "label": ""}
+APP_PROFILE_DEFAULTS = {"air_mouse": {}, "gesture_actions": {}, "gamepad": {}, "label": ""}
 
 
 def validate_gesture_actions(value):
@@ -51,10 +51,12 @@ def validate_app_profiles(value):
             raise ValueError("Application profile label must be at most 48 characters")
         air = profile.get("air_mouse", {})
         actions = validate_gesture_actions(profile.get("gesture_actions", {}))
+        gamepad = validate_gamepad_config(profile.get("gamepad", {}))
         if not isinstance(air, dict):
             raise ValueError("air_mouse must be an object")
         validate_air(air, allow_extra=True)
-        result[app_id] = {"label": label, "air_mouse": air, "gesture_actions": actions}
+        result[app_id] = {"label": label, "air_mouse": air,
+                          "gesture_actions": actions, "gamepad": gamepad}
     return result
 
 
