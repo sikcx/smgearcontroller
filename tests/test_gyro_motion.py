@@ -99,6 +99,34 @@ class GyroMotionTests(unittest.TestCase):
 
 
 class GyroOutputTests(unittest.TestCase):
+    def test_motion_clutch_pauses_pointer_and_reanchors_on_release(self):
+        from evdev import ecodes
+        mouse = Mock()
+        mouse.device = None
+        config = {"air_mouse": dict(settings(enabled=True), clutch_button="home",
+                                    mouse_buttons={})}
+        with patch.multiple(server, gyro_device=None, gyro_motion=GyroMotion(),
+                            gyro_active_buttons=set(), gyro_previous_buttons=set()), \
+             patch.object(server, "read_cached_json",
+                          side_effect=lambda path, default: config if path == server.SETTINGS else {}), \
+             patch("evdev.UInput", return_value=mouse):
+            server._gyro_output_update({
+                "packet": {"buttons": ["home"]},
+                "imu_batch": [sample(0, z=1000), sample(4800, z=1000),
+                              sample(9600, z=1000)]})
+            self.assertFalse(any(call.args[:2] in (
+                (ecodes.EV_REL, ecodes.REL_X), (ecodes.EV_REL, ecodes.REL_Y))
+                for call in mouse.write.call_args_list))
+            mouse.reset_mock()
+            server._gyro_output_update({
+                "packet": {"buttons": []},
+                "imu_batch": [sample(14400, z=1000), sample(19200, z=1000)]})
+            movement = [call.args[2] for call in mouse.write.call_args_list
+                        if call.args[:2] == (ecodes.EV_REL, ecodes.REL_X)]
+            self.assertEqual(len(movement), 1)
+            self.assertLessEqual(abs(movement[0]), 8)
+            server.release_virtual_inputs()
+
     def test_dashboard_consumes_batch_and_releases_on_disconnect(self):
         from evdev import ecodes
         mouse = Mock()
