@@ -733,8 +733,9 @@ class ControlWindow(Gtk.ApplicationWindow):
                            "uinput controller xbox gamepad opt in steam sdl")
         game_box.append(Gtk.Label(
             label="Experimental uinput gamepad. It creates a separate virtual device only "
-                  "when you explicitly press Enable. Controller-to-gamepad mapping is not "
-                  "connected yet; use it only to verify that Linux can create the device.",
+                  "when you explicitly press Enable. While enabled, controller buttons map "
+                  "to gamepad buttons and touchpad coordinates map to the left stick. "
+                  "If the daemon stream drops, held buttons are released and sticks are centred.",
             xalign=0, wrap=True))
         self.gamepad_status = Gtk.Label(label="Virtual gamepad disabled.", xalign=0, wrap=True)
         game_box.append(self.gamepad_status)
@@ -1654,6 +1655,20 @@ class ControlWindow(Gtk.ApplicationWindow):
             self.dashboard_values["connection"].set_text("Unavailable")
             self.dashboard_hint.set_text(error)
             self.last_frame = None
+            # A dropped event stream must never leave virtual buttons held.
+            # Release every observed press and centre both sticks immediately.
+            try:
+                if self.virtual_gamepad.enabled:
+                    for button in sorted(self.gamepad_pressed):
+                        self.virtual_gamepad.write_button(button, False)
+                    self.virtual_gamepad.write_axis("left_x", 0)
+                    self.virtual_gamepad.write_axis("left_y", 0)
+                    self.virtual_gamepad.write_axis("right_x", 0)
+                    self.virtual_gamepad.write_axis("right_y", 0)
+            except (RuntimeError, OSError, ValueError, TypeError):
+                self.virtual_gamepad.disable()
+            finally:
+                self.gamepad_pressed.clear()
             if self.live_test:
                 self.live_test.update({"state": "unavailable"})
             if self.tabs.get_current_page() == self.test_page:
