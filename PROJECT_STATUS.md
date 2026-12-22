@@ -24,7 +24,7 @@ release still require validation on the target Linux desktop.
 | ET-YO324 live telemetry and sensor values | Needs validation |
 | Gyro air mouse | Timestamped processing implemented and tested offline; physical tuning needs validation |
 | Standalone BLE driver | Not implemented |
-| Virtual gamepad | Not implemented |
+| Virtual gamepad | Experimental opt-in uinput output implemented; physical mapping and Steam/SDL acceptance need hardware validation |
 | VR runtime bridge | Not implemented |
 
 The bundled daemon uses Bleak for BLE transport. The standalone driver entry
