@@ -122,9 +122,16 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.output_event_lines = deque(maxlen=40)
         self._seen_output_events = set()
         self.feature_state_path = Path.home() / ".config" / "gearvr-control-center" / "feature-state.json"
-        self.feature_state = load_feature_state(self.feature_state_path)
+        try:
+            self.feature_state = load_feature_state(self.feature_state_path)
+        except (OSError, ValueError, TypeError) as exc:
+            self.feature_state = {"gesture_actions": {}, "app_profiles": {},
+                                  "gamepad": {"enabled": False, "mode": "disabled",
+                                              "sensitivity": 1.0, "deadzone": 0.12}}
+            print(f"Feature profile file ignored: {exc}", file=sys.stderr)
         self.virtual_gamepad = VirtualGamepad()
         self.gamepad_pressed = set()
+        self.pre_app_profile_air = None
         self.last_profile_app = None
         self.last_profile_check = 0.0
         self.client = DesktopClient(self.queue_frame, self.queue_error)
@@ -845,13 +852,20 @@ class ControlWindow(Gtk.ApplicationWindow):
             return
         self.last_profile_app = app_id
         profile = self.feature_state.get("app_profiles", {}).get(app_id)
-        if profile and profile.get("air_mouse"):
-            try:
+        try:
+            if self.pre_app_profile_air is not None:
+                save_air(self.pre_app_profile_air)
+                self.pre_app_profile_air = None
+            if profile and profile.get("air_mouse"):
+                self.pre_app_profile_air = load_air()
                 save_air(profile["air_mouse"])
                 self.app_profile_status.set_text(
                     f"Active application profile: {profile.get('label') or app_id}")
-            except (OSError, ValueError, TypeError) as exc:
-                self.app_profile_status.set_text(f"Profile could not be applied: {exc}")
+            elif app_id:
+                self.app_profile_status.set_text(
+                    f"No profile for {app_id}; restored previous Air Mouse settings.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.app_profile_status.set_text(f"Profile could not be applied: {exc}")
 
     def sync_virtual_gamepad(self, frame):
         if not self.virtual_gamepad.enabled:
@@ -1598,7 +1612,18 @@ class ControlWindow(Gtk.ApplicationWindow):
 
     def show_result(self, result):
         if not self.closing:
-            self.action_label.set_text(result.get("message", "Unknown result"))
+            message = result.get("message", "Unknown result")
+        self.action_label.set_text(message)
+        if hasattr(self, "calibration_progress"):
+            if result.get("ok"):
+                self.calibration_progress.set_fraction(1.0)
+                self.calibration_progress.set_text("Complete")
+            else:
+                self.calibration_progress.set_fraction(0.0)
+                self.calibration_progress.set_text("Not completed")
+            self.calibration_progress_label.set_text(message)
+        if hasattr(self, "bluetooth_status") and "restart" in message.casefold():
+            self.bluetooth_status.set_text(message)
         return False
 
     def queue_frame(self, frame):
