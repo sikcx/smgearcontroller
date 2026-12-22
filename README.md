@@ -228,3 +228,15 @@ or open another Bluetooth connection.
 Virtual gamepad development is parked. Its existing opt-in implementation is
 left in place for compatibility; current work is focused on the physical
 controller, Air Mouse, touchpad, calibration and diagnostics.
+
+
+## Air Mouse motion clutch and touchpad range diagnostics
+
+Air Mouse settings now include an optional hold-to-pause motion clutch. Choose a
+physical controller button; while held, pointer movement pauses and the gyro
+integration timeline resets so releasing the clutch does not cause a cursor jump.
+The button's normal mapping remains unchanged.
+
+The Touchpad page also tracks observed coordinate minima/maxima and range coverage
+for the current preview session. These are desktop UI status samples, not a raw
+BLE packet count or a claim about the controller's full physical sensor range.
