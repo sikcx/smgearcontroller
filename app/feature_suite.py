@@ -13,6 +13,8 @@ import tempfile
 import subprocess
 from pathlib import Path
 
+from .air_config import validate_air
+
 BACKUP_FORMAT = "gvr-control-deck-backup-v2"
 GESTURES = ("tap", "hold", "swipe-left", "swipe-right", "swipe-up", "swipe-down")
 GESTURE_ACTIONS = ("none", "mouse-left-click", "mouse-right-click", "scroll-up",
@@ -50,6 +52,7 @@ def validate_app_profiles(value):
         actions = validate_gesture_actions(profile.get("gesture_actions", {}))
         if not isinstance(air, dict):
             raise ValueError("air_mouse must be an object")
+        validate_air(air, allow_extra=True)
         result[app_id] = {"label": label, "air_mouse": air, "gesture_actions": actions}
     return result
 
@@ -118,10 +121,9 @@ class VirtualGamepad:
                     e.ABS_RY: AbsInfo(0, -32768, 32767, 0, 0),
                 },
             }
-            self.device = UInput(caps, name="GVR Control Deck Virtual Gamepad",
-                                 vendor=0x045e, product=0x028e, version=1)
+            self.device = UInput(caps, name="GVR Control Deck Virtual Gamepad")
             self.error = None
-            return {"enabled": True, "name": self.device.name}
+            return {"enabled": True, "name": "GVR Control Deck Virtual Gamepad"}
         except Exception as exc:
             self.error = str(exc)
             self.device = None
@@ -229,7 +231,7 @@ def active_application_id():
         return None
     try:
         window = subprocess.run(["xdotool", "getactivewindow"], capture_output=True,
-                                text=True, timeout=1, check=True).stdout.strip()
+                                text=True, timeout=0.25, check=True).stdout.strip()
         pid = subprocess.run(["xdotool", "getwindowpid", window], capture_output=True,
                              text=True, timeout=1, check=True).stdout.strip()
         if not pid.isdigit():
