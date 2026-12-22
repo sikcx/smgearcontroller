@@ -130,3 +130,8 @@ The native Air Mouse page now maintains a bounded 120-sample rolling estimate of
 - Successful calibration now reports sample count and maximum per-axis P90 spread for gyro and accelerometer, explicitly labelled as raw counts.
 - Added a 60-item product/engineering idea bank at docs/IDEA-BANK.md. It separates proposals from implemented features and retains the stable Python BLE/no undocumented-write rules.
 - Physical ET-YO324 validation remains pending.
+
+
+## Offline gesture recognition core (2026-12-22)
+
+Added app/gesture_recognition.py with pure tap, hold and four-direction swipe classification. It accepts timestamped contact samples, validates thresholds and resets on invalid or backwards-clock data. Unit tests cover classification and reset behaviour. It is intentionally not wired into live touchpad input: the controller's contact semantics and coordinate scaling still require physical validation. App version is 0.4.9.
