@@ -46,5 +46,38 @@ class ControllerInsightsTests(unittest.TestCase):
         self.assertEqual(report["calibration_accel_p90_max_raw"], 5)
 
 
+    def test_health_assessment_flags_disconnected_and_low_battery(self):
+        result = assess_controller_health({
+            "connection_state": "disconnected",
+            "stream_freshness": "unknown_or_stale",
+            "battery_status": "low",
+            "gyro_vector_valid": False,
+            "accelerometer_vector_valid": False,
+            "calibration_available": False,
+        })
+        self.assertEqual(result["overall"], "attention")
+        self.assertEqual(result["warning_count"], 2)
+        self.assertIn("recharge", " ".join(item["detail"] for item in result["findings"]))
+
+    def test_health_assessment_treats_unavailable_data_as_limited(self):
+        result = assess_controller_health({})
+        self.assertEqual(result["overall"], "limited_data")
+        self.assertGreater(result["info_count"], 0)
+        self.assertEqual(result["warning_count"], 0)
+
+    def test_complete_healthy_report_gets_positive_assessment(self):
+        result = assess_controller_health({
+            "connection_state": "connected",
+            "stream_freshness": "fresh",
+            "battery_status": "normal",
+            "gyro_vector_valid": True,
+            "accelerometer_vector_valid": True,
+            "calibration_available": True,
+        })
+        self.assertEqual(result["overall"], "looks_good")
+        self.assertEqual(result["warning_count"], 0)
+        self.assertEqual(result["info_count"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
