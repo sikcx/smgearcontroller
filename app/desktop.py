@@ -767,6 +767,29 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.gamepad_deadzone.set_value(float(gamepad_cfg.get("deadzone", 0.12)))
         self.gamepad_deadzone.set_draw_value(True)
         self.row(game_box, "Stick deadzone", self.gamepad_deadzone)
+        self.gamepad_curve = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 0.5, 2.5, 0.05)
+        self.gamepad_curve.set_value(float(gamepad_cfg.get("response_curve", 1.0)))
+        self.gamepad_curve.set_draw_value(True)
+        self.row(game_box, "Response curve", self.gamepad_curve)
+        self.gamepad_invert_x = Gtk.CheckButton(label="Invert horizontal axis")
+        self.gamepad_invert_x.set_active(bool(gamepad_cfg.get("invert_x", False)))
+        game_box.append(self.gamepad_invert_x)
+        self.gamepad_invert_y = Gtk.CheckButton(label="Invert vertical axis")
+        self.gamepad_invert_y.set_active(bool(gamepad_cfg.get("invert_y", False)))
+        game_box.append(self.gamepad_invert_y)
+
+        game_box.append(Gtk.Label(label="Button layout preset", xalign=0,
+                                  css_classes=["heading"]))
+        self.gamepad_preset_picker = Gtk.DropDown.new_from_strings(
+            ["Default Xbox-style", "Nintendo-style", "Trigger-only"])
+        gamepad_preset_row = Gtk.Box(spacing=8)
+        gamepad_preset_row.set_hexpand(True)
+        gamepad_preset_row.append(self.gamepad_preset_picker)
+        apply_preset = Gtk.Button(label="Apply preset")
+        apply_preset.connect("clicked", self.apply_gamepad_preset)
+        gamepad_preset_row.append(apply_preset)
+        game_box.append(gamepad_preset_row)
 
         game_box.append(Gtk.Label(label="Physical button mapping", xalign=0,
                                   css_classes=["heading"]))
@@ -937,6 +960,9 @@ class ControlWindow(Gtk.ApplicationWindow):
         config = self.feature_state["gamepad"]
         self.gamepad_sensitivity.set_value(float(config.get("sensitivity", 1.0)))
         self.gamepad_deadzone.set_value(float(config.get("deadzone", 0.12)))
+        self.gamepad_curve.set_value(float(config.get("response_curve", 1.0)))
+        self.gamepad_invert_x.set_active(bool(config.get("invert_x", False)))
+        self.gamepad_invert_y.set_active(bool(config.get("invert_y", False)))
         mapping = config.get("button_map", {})
         for physical, picker in self.gamepad_map_widgets.items():
             target = mapping.get(physical)
@@ -961,7 +987,10 @@ class ControlWindow(Gtk.ApplicationWindow):
             touch = frame.get("touch")
             axis_x, axis_y = touchpad_to_stick(
                 touch, sensitivity=config.get("sensitivity", 1.0),
-                deadzone=config.get("deadzone", 0.12))
+                deadzone=config.get("deadzone", 0.12),
+                response_curve=config.get("response_curve", 1.0),
+                invert_x=config.get("invert_x", False),
+                invert_y=config.get("invert_y", False))
             self.virtual_gamepad.write_axis("left_x", axis_x)
             self.virtual_gamepad.write_axis("left_y", axis_y)
             if hasattr(self, "gamepad_live_label"):
@@ -978,6 +1007,9 @@ class ControlWindow(Gtk.ApplicationWindow):
             current = dict(self.feature_state["gamepad"])
             current["sensitivity"] = self.gamepad_sensitivity.get_value()
             current["deadzone"] = self.gamepad_deadzone.get_value()
+            current["response_curve"] = self.gamepad_curve.get_value()
+            current["invert_x"] = self.gamepad_invert_x.get_active()
+            current["invert_y"] = self.gamepad_invert_y.get_active()
             current["button_map"] = {
                 physical: (None if picker.get_selected() == 0 else
                            self.gamepad_targets[picker.get_selected()])
@@ -990,6 +1022,24 @@ class ControlWindow(Gtk.ApplicationWindow):
         except (OSError, ValueError, TypeError) as exc:
             self.gamepad_status.set_text(f"Could not save gamepad settings: {exc}")
 
+    def apply_gamepad_preset(self, _button):
+        presets = {
+            0: {"trigger": "south", "click": "east", "home": "start",
+                "back": "select", "vol_up": "right_shoulder",
+                "vol_down": "left_shoulder"},
+            1: {"trigger": "east", "click": "south", "home": "start",
+                "back": "select", "vol_up": "right_shoulder",
+                "vol_down": "left_shoulder"},
+            2: {"trigger": "south", "click": None, "home": "start",
+                "back": "select", "vol_up": None, "vol_down": None},
+        }
+        mapping = presets.get(self.gamepad_preset_picker.get_selected(), presets[0])
+        for physical, picker in self.gamepad_map_widgets.items():
+            target = mapping[physical]
+            shown = "Unmapped" if target is None else target
+            picker.set_selected(self.gamepad_targets.index(shown))
+        self.save_gamepad_settings(_button)
+
     def reset_gamepad_mappings(self, _button):
         defaults = {"trigger": "south", "click": "east", "home": "start",
                     "back": "select", "vol_up": "right_shoulder",
@@ -999,6 +1049,9 @@ class ControlWindow(Gtk.ApplicationWindow):
             picker.set_selected(self.gamepad_targets.index(target))
         self.gamepad_sensitivity.set_value(1.0)
         self.gamepad_deadzone.set_value(0.12)
+        self.gamepad_curve.set_value(1.0)
+        self.gamepad_invert_x.set_active(False)
+        self.gamepad_invert_y.set_active(False)
         self.save_gamepad_settings(_button)
 
     def enable_virtual_gamepad(self, _button):
