@@ -198,3 +198,16 @@ controller diagnostics work. The About page reads this value directly from
 - Report text includes the application version. The feature uses only telemetry already collected by the desktop UI; it does not create another BLE connection or emit controller input.
 - Missing telemetry is explicitly treated as limited information rather than proof of hardware failure.
 - Physical ET-YO324 validation remains outstanding.
+
+
+## GVR Control Deck 0.8.0 — battery history
+
+- Added a bounded read-only battery history to the native Session monitor.
+- Displays observed minimum/maximum and net percentage change.
+- Shows a rough percentage-per-hour trend only after at least five minutes
+  between changed reported levels; missing and invalid readings are ignored.
+- Reset session capture clears the battery history.
+- Added unit tests for validation, bounded retention, reset and rate gating.
+- The estimate uses the controller's reported integer percentage and is not a
+  battery-health test or remaining-runtime prediction. Physical-device validation
+  remains outstanding.
