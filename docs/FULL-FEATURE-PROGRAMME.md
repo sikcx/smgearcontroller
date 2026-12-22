@@ -80,8 +80,8 @@ milestone refers to a separate driver implementation.
 - [x] Virtual gamepad uinput device, opt-in and independently enabled; never created on startup.
 - [ ] Verified button/axis layout and selectable presets.
 - [ ] Touchpad-to-stick tuning modes (absolute position and relative movement).
-- [ ] Configurable stick deadzone, response curve and sensitivity.
-- [ ] Button remapping and chord actions.
+- [ ] Configurable stick deadzone and sensitivity; response curve remains pending.
+- [x] Physical button remapping editor with unmapped option and restore-defaults action.\n- [ ] Chord actions.
 - [x] Device lifecycle cleanup on disable, shutdown and output errors.
 - [x] Read-only Steam, SDL2/SDL3, session type and uinput permission checks; real Steam/SDL testing pending.
 - [ ] No automatic creation of a virtual device until the user enables it.
@@ -234,10 +234,10 @@ The current baseline remains an explicit opt-in uinput gamepad: physical buttons
 
 ### Next implementation milestones
 
-- [ ] **Virtual gamepad test panel** — show live button/axis values and device connection state without needing to launch a game.
+- [x] **Virtual gamepad live test panel** — show live mapped buttons and left-stick values while the opt-in device is enabled.
 - [ ] **Controller layout presets** — generic gamepad and Xbox-style layouts, with a clear display of each physical-to-virtual mapping.
-- [ ] **Button remapping editor** — remap trigger, touchpad click, home, back and volume buttons; validate conflicts and provide a restore-defaults action.
-- [ ] **Touchpad stick tuning** — adjustable deadzone, sensitivity, axis inversion and response curve, with a live preview and safe defaults.
+- [x] **Button remapping editor** — remap trigger, touchpad click, home, back and volume buttons, including unmapped and restore-defaults.
+- [ ] **Touchpad stick tuning** — adjustable deadzone and sensitivity are implemented; axis inversion, response curve and dedicated preview remain pending.
 - [ ] **Game/application profiles** — save separate button and stick settings per executable, show the active profile and provide a manual override.
 - [ ] **Gamepad diagnostics** — report whether uinput is writable, whether the virtual device exists, and whether SDL can enumerate it; distinguish detected from verified.
 - [ ] **Steam Input validation guide** — a short in-app checklist for restarting Steam, checking controller enumeration and avoiding duplicate input.
