@@ -31,7 +31,8 @@ def build_controller_report(frame, samples=(), calibration=None, now=None):
     rate = frame.get("rate")
     battery = frame.get("battery")
     touch = frame.get("touch")
-    buttons = frame.get("buttons") or []
+    buttons_present = isinstance(frame.get("buttons"), (list, tuple, set))
+    buttons = frame.get("buttons") if buttons_present else []
     imu = (frame.get("imu") or [{}])[-1]
     gyro = imu.get("gyro") if isinstance(imu, dict) else None
     accel = imu.get("accel") if isinstance(imu, dict) else None
@@ -95,7 +96,7 @@ def build_controller_report(frame, samples=(), calibration=None, now=None):
         "pressed_button_count": len(buttons) if isinstance(buttons, (list, tuple, set)) else 0,
         "pressed_buttons": sorted(str(v) for v in buttons) if isinstance(buttons, (list, tuple, set)) else [],
         "input_telemetry_completeness_percent": sum((touch_valid, _vector(gyro), _vector(accel),
-                                                      isinstance(buttons, (list, tuple, set)))) * 25.0,
+                                                      buttons_present)) * 25.0,
         # Sensors and calibration (21–30)
         "gyro_vector_valid": _vector(gyro),
         "accelerometer_vector_valid": _vector(accel),
