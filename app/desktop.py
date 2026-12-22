@@ -26,7 +26,7 @@ from .connection_history import ConnectionHistory
 from .desktop_client import (AIR_DEFAULTS, CALIBRATION, DAEMON_CONFIG, DesktopClient, input_config,
                              load_air, read_json, save_air, load_calibration_history,
                              restore_calibration_snapshot)
-from .controller_insights import build_controller_report
+from .controller_insights import build_controller_report, assess_controller_health
 from .tray import TrayItem
 from .feature_tests import BUTTONS, LiveTest, live_available, run_self_tests
 from .desktop_navigation import Navigation
@@ -1221,11 +1221,19 @@ class ControlWindow(Gtk.ApplicationWindow):
         setup_refresh = Gtk.Button(label="Check setup readiness")
         setup_refresh.connect("clicked", self.refresh_setup_checks)
         box.append(setup_refresh)
-        advanced = Gtk.Button(label="Generate 30-point controller report")
+        advanced = Gtk.Button(label="Generate controller health report")
         advanced.connect("clicked", self.generate_controller_report)
         box.append(advanced)
+        report_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.append(report_actions)
+        self.copy_controller_report_button = Gtk.Button(label="Copy report")
+        self.copy_controller_report_button.set_sensitive(False)
+        self.copy_controller_report_button.connect("clicked", self.copy_controller_report)
+        report_actions.append(self.copy_controller_report_button)
+        self.controller_report_text = ""
         self.advanced_report = Gtk.Label(
-            label="The report uses only telemetry already observed by this app.",
+            label="The report uses only telemetry already observed by this app. "
+                  "Generate it to see findings and suggested next steps.",
             xalign=0, wrap=True, selectable=True)
         box.append(self.advanced_report)
         self.refresh_setup_checks()
@@ -1234,7 +1242,23 @@ class ControlWindow(Gtk.ApplicationWindow):
         calibration = read_json(CALIBRATION, {})
         report = build_controller_report(
             self.last_frame or {}, list(self.session_samples), calibration)
-        lines = ["CONTROLLER HEALTH REPORT · READ ONLY"]
+        assessment = assess_controller_health(report)
+        overall_labels = {
+            "attention": "NEEDS ATTENTION",
+            "limited_data": "LIMITED DATA",
+            "looks_good": "LOOKS GOOD",
+        }
+        lines = [
+            "GVR CONTROL DECK · CONTROLLER HEALTH REPORT",
+            f"Application version: {VERSION}",
+            "Assessment: " + overall_labels.get(assessment["overall"], "UNKNOWN"),
+            f"Warnings: {assessment['warning_count']} · Information: {assessment['info_count']}",
+            "",
+            "ASSESSMENT FINDINGS",
+        ]
+        for finding in assessment["findings"]:
+            lines.append(f"[{finding['level'].upper()}] {finding['title']}: {finding['detail']}")
+        lines.extend(["", "30-POINT OBSERVED TELEMETRY"])
         for key, value in report.items():
             if isinstance(value, float):
                 shown = f"{value:.2f}"
@@ -1245,7 +1269,20 @@ class ControlWindow(Gtk.ApplicationWindow):
             else:
                 shown = str(value)
             lines.append(f"{key.replace('_', ' ').title()}: {shown}")
-        self.advanced_report.set_text("\\n".join(lines))
+        self.controller_report_text = "\\n".join(lines)
+        self.advanced_report.set_text(self.controller_report_text)
+        self.copy_controller_report_button.set_sensitive(True)
+
+    def copy_controller_report(self, _button=None):
+        if not self.controller_report_text:
+            self.action_label.set_text("Generate a controller report first.")
+            return
+        value = GObject.Value(str, self.controller_report_text)
+        provider = Gdk.ContentProvider.new_for_value(value)
+        clipboard = self.get_display().get_clipboard()
+        self.action_label.set_text(
+            "Controller report copied." if clipboard.set_content(provider)
+            else "Could not copy controller report.")
 
     def refresh_setup_checks(self, _button=None):
         checks = collect_setup_checks(self.last_frame or {})
