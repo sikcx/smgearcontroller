@@ -33,7 +33,7 @@ from .version import APP_NAME, VERSION, read_build_info
 from .gyro_drift import GyroDriftMonitor
 from .feature_suite import (VirtualGamepad, active_application_id, integration_report,
                              load_feature_state, make_backup, read_backup, save_feature_state,
-                             validate_backup, write_backup, GESTURES, GESTURE_ACTIONS)
+                             validate_backup, write_backup, GESTURES, GESTURE_ACTIONS, touchpad_to_stick)
 
 
 class ControlWindow(Gtk.ApplicationWindow):
@@ -931,31 +931,15 @@ class ControlWindow(Gtk.ApplicationWindow):
                 self.virtual_gamepad.write_button(button, True)
             self.gamepad_pressed = wanted
             touch = frame.get("touch")
-            if isinstance(touch, (list, tuple)) and len(touch) >= 2:
-                x = max(0.0, min(1023.0, float(touch[0])))
-                y = max(0.0, min(1023.0, float(touch[1])))
-                axis_x, axis_y = (x - 511.5) / 511.5, (y - 511.5) / 511.5
-                radius = min(1.0, math.hypot(axis_x, axis_y))
-                deadzone = float(config.get("deadzone", 0.12))
-                sensitivity = float(config.get("sensitivity", 1.0))
-                if radius <= deadzone:
-                    axis_x = axis_y = 0.0
-                else:
-                    scaled_radius = min(1.0, (radius - deadzone) / max(0.001, 1.0 - deadzone)
-                                        * sensitivity)
-                    factor = scaled_radius / radius
-                    axis_x *= factor
-                    axis_y *= factor
-                self.virtual_gamepad.write_axis("left_x", axis_x * 32767)
-                self.virtual_gamepad.write_axis("left_y", axis_y * 32767)
-            else:
-                self.virtual_gamepad.write_axis("left_x", 0)
-                self.virtual_gamepad.write_axis("left_y", 0)
+            axis_x, axis_y = touchpad_to_stick(
+                touch, sensitivity=config.get("sensitivity", 1.0),
+                deadzone=config.get("deadzone", 0.12))
+            self.virtual_gamepad.write_axis("left_x", axis_x)
+            self.virtual_gamepad.write_axis("left_y", axis_y)
             if hasattr(self, "gamepad_live_label"):
                 self.gamepad_live_label.set_text(
                     f"Live test · device: active · buttons: {', '.join(sorted(wanted)) or 'none'} · "
-                    f"left stick: {int(axis_x * 32767) if isinstance(touch, (list, tuple)) and len(touch) >= 2 else 0}, "
-                    f"{int(axis_y * 32767) if isinstance(touch, (list, tuple)) and len(touch) >= 2 else 0}")
+                    f"left stick: {axis_x}, {axis_y}")
         except (RuntimeError, OSError, ValueError, TypeError) as exc:
             self.virtual_gamepad.disable()
             self.gamepad_pressed.clear()
