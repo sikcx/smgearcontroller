@@ -119,10 +119,10 @@ class VirtualGamepad:
                            e.BTN_TL, e.BTN_TR, e.BTN_SELECT, e.BTN_START,
                            e.BTN_THUMBL, e.BTN_THUMBR],
                 e.EV_ABS: {
-                    e.ABS_X: AbsInfo(0, -32768, 32767, 0, 0),
-                    e.ABS_Y: AbsInfo(0, -32768, 32767, 0, 0),
-                    e.ABS_RX: AbsInfo(0, -32768, 32767, 0, 0),
-                    e.ABS_RY: AbsInfo(0, -32768, 32767, 0, 0),
+                    e.ABS_X: AbsInfo(0, -32768, 32767, 0, 0, 0),
+                    e.ABS_Y: AbsInfo(0, -32768, 32767, 0, 0, 0),
+                    e.ABS_RX: AbsInfo(0, -32768, 32767, 0, 0, 0),
+                    e.ABS_RY: AbsInfo(0, -32768, 32767, 0, 0, 0),
                 },
             }
             self.device = UInput(caps, name="GVR Control Deck Virtual Gamepad")
