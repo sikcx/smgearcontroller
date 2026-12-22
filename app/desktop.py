@@ -732,15 +732,14 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.tabs.add_page(game_page, "Input devices", "Virtual gamepad",
                            "uinput controller xbox gamepad opt in steam sdl")
         game_box.append(Gtk.Label(
-            label="Experimental uinput gamepad. It creates a separate virtual device only "
-                  "when you explicitly press Enable. While enabled, controller buttons map "
-                  "to gamepad buttons and touchpad coordinates map to the left stick. "
-                  "If the daemon stream drops, held buttons are released and sticks are centred.",
+            label="One-handed layout: touchpad → left stick for movement; gyro → right stick "
+                  "for camera; trigger/click → A/B. The virtual device is created only when "
+                  "you explicitly enable it. Keep this app running while playing.",
             xalign=0, wrap=True))
         self.gamepad_status = Gtk.Label(label="Virtual gamepad disabled.", xalign=0, wrap=True)
         game_box.append(self.gamepad_status)
         game_actions = Gtk.Box(spacing=8)
-        enable = Gtk.Button(label="Enable virtual gamepad")
+        enable = Gtk.Button(label="Enable Roblox one-handed gamepad")
         enable.add_css_class("suggested-action")
         enable.connect("clicked", self.enable_virtual_gamepad)
         disable = Gtk.Button(label="Disable virtual gamepad")
@@ -885,20 +884,27 @@ class ControlWindow(Gtk.ApplicationWindow):
             for button in sorted(wanted - self.gamepad_pressed):
                 self.virtual_gamepad.write_button(button, True)
             self.gamepad_pressed = wanted
+
+            # One-handed layout: touchpad movement and gyro camera stick.
             touch = frame.get("touch")
             if isinstance(touch, (list, tuple)) and len(touch) >= 2:
                 x = max(0.0, min(1023.0, float(touch[0])))
                 y = max(0.0, min(1023.0, float(touch[1])))
                 axis_x, axis_y = x - 511.5, y - 511.5
-                radius = math.hypot(axis_x, axis_y)
-                if radius < 60:
+                if math.hypot(axis_x, axis_y) < 60:
                     axis_x = axis_y = 0.0
                 self.virtual_gamepad.write_axis("left_x", axis_x * 64)
                 self.virtual_gamepad.write_axis("left_y", axis_y * 64)
             else:
                 self.virtual_gamepad.write_axis("left_x", 0)
                 self.virtual_gamepad.write_axis("left_y", 0)
-        except (RuntimeError, OSError, ValueError, TypeError) as exc:
+
+            imu = frame.get("imu") or []
+            gyro = imu[-1].get("gyro") if imu and isinstance(imu[-1], dict) else None
+            right_x, right_y = gyro_to_stick(gyro)
+            self.virtual_gamepad.write_axis("right_x", right_x)
+            self.virtual_gamepad.write_axis("right_y", right_y)
+        except (RuntimeError, OSError, ValueError, TypeError, IndexError) as exc:
             self.virtual_gamepad.disable()
             self.gamepad_pressed.clear()
             self.gamepad_status.set_text(f"Gamepad output stopped safely: {exc}")
@@ -908,7 +914,7 @@ class ControlWindow(Gtk.ApplicationWindow):
             result = self.virtual_gamepad.enable()
             self.gamepad_pressed.clear()
             self.gamepad_status.set_text(
-                f"Created: {result['name']} · touchpad → left stick; buttons → gamepad buttons.")
+                f"Created: {result['name']} · touchpad → movement; gyro → camera; trigger/click → A/B.")
         except (RuntimeError, OSError) as exc:
             self.gamepad_status.set_text(f"Could not enable virtual gamepad: {exc}")
 
