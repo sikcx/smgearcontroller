@@ -79,28 +79,6 @@ def validate_gamepad_config(value):
             "deadzone": float(deadzone)}
 
 
-def gyro_to_stick(gyro, deadzone=35.0, full_scale=900.0):
-    """Map raw gyro rate counts to a centred right-stick camera axis pair."""
-    if not isinstance(gyro, (list, tuple)) or len(gyro) < 3:
-        return 0, 0
-    if (not isinstance(deadzone, (int, float)) or not math.isfinite(deadzone)
-            or deadzone < 0 or not isinstance(full_scale, (int, float))
-            or not math.isfinite(full_scale) or full_scale <= deadzone):
-        raise ValueError("Invalid gyro-to-stick range")
-
-    def axis(value):
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            return 0
-        magnitude = abs(float(value))
-        if magnitude <= deadzone:
-            return 0
-        scaled = min(1.0, (magnitude - deadzone) / (full_scale - deadzone))
-        return int(math.copysign(scaled * 32767, float(value)))
-
-    # Controller yaw (Z) turns horizontally; pitch (X) moves vertically.
-    return axis(gyro[2]), axis(gyro[0])
-
-
 def integration_report():
     """Report available desktop integration tools without launching them."""
     return {
