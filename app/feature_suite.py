@@ -67,6 +67,9 @@ def validate_gamepad_config(value):
     mode = value.get("mode", "disabled")
     sensitivity = value.get("sensitivity", 1.0)
     deadzone = value.get("deadzone", 0.12)
+    response_curve = value.get("response_curve", 1.0)
+    invert_x = value.get("invert_x", False)
+    invert_y = value.get("invert_y", False)
     default_map = {"trigger": "south", "click": "east", "home": "start",
                    "back": "select", "vol_up": "right_shoulder",
                    "vol_down": "left_shoulder"}
@@ -86,13 +89,20 @@ def validate_gamepad_config(value):
     if (isinstance(deadzone, bool) or not isinstance(deadzone, (int, float))
             or not math.isfinite(deadzone) or not 0 <= deadzone <= 0.8):
         raise ValueError("Gamepad deadzone must be between 0 and 0.8")
+    if (isinstance(response_curve, bool) or not isinstance(response_curve, (int, float))
+            or not math.isfinite(response_curve) or not 0.5 <= response_curve <= 2.5):
+        raise ValueError("Gamepad response curve must be between 0.5 and 2.5")
+    if not isinstance(invert_x, bool) or not isinstance(invert_y, bool):
+        raise ValueError("Gamepad axis inversion flags must be boolean")
     if enabled and mode == "disabled":
         raise ValueError("Select gyro, touchpad or hybrid mode before enabling")
     return {"enabled": enabled, "mode": mode, "sensitivity": float(sensitivity),
-            "deadzone": float(deadzone), "button_map": button_map}
+            "deadzone": float(deadzone), "response_curve": float(response_curve),
+            "invert_x": invert_x, "invert_y": invert_y, "button_map": button_map}
 
 
-def touchpad_to_stick(touch, sensitivity=1.0, deadzone=0.12):
+def touchpad_to_stick(touch, sensitivity=1.0, deadzone=0.12,
+                      response_curve=1.0, invert_x=False, invert_y=False):
     """Convert a 0..1023 touchpad position into a bounded left-stick vector."""
     if not isinstance(touch, (list, tuple)) or len(touch) < 2:
         return (0, 0)
@@ -102,6 +112,11 @@ def touchpad_to_stick(touch, sensitivity=1.0, deadzone=0.12):
     if (isinstance(deadzone, bool) or not isinstance(deadzone, (int, float))
             or not math.isfinite(deadzone) or not 0 <= deadzone <= 0.8):
         raise ValueError("Gamepad deadzone must be between 0 and 0.8")
+    if (isinstance(response_curve, bool) or not isinstance(response_curve, (int, float))
+            or not math.isfinite(response_curve) or not 0.5 <= response_curve <= 2.5):
+        raise ValueError("Gamepad response curve must be between 0.5 and 2.5")
+    if not isinstance(invert_x, bool) or not isinstance(invert_y, bool):
+        raise ValueError("Gamepad axis inversion flags must be boolean")
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
            for v in touch[:2]):
         raise ValueError("Touchpad coordinates must be finite numbers")
@@ -117,7 +132,12 @@ def touchpad_to_stick(touch, sensitivity=1.0, deadzone=0.12):
         return (0, 0)
     scaled_radius = min(1.0, (radius - deadzone) / max(0.001, 1.0 - deadzone)
                         * sensitivity)
-    factor = scaled_radius / radius
+    curved_radius = scaled_radius ** float(response_curve)
+    factor = curved_radius / radius
+    if invert_x:
+        axis_x = -axis_x
+    if invert_y:
+        axis_y = -axis_y
     return (round(axis_x * factor * 32767), round(axis_y * factor * 32767))
 
 
