@@ -27,8 +27,19 @@ class FeatureSuiteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_gamepad_config({"enabled": True})
         self.assertTrue(validate_gamepad_config(
-            {"enabled": True, "mode": "gyro"})["enabled"])
-        for value in ({"mode": "shell"}, {"deadzone": 2}, {"sensitivity": float("nan")}):
+            {"enabled": True, "mode": "touchpad"})["enabled"])
+        default_map = validate_gamepad_config({})["button_map"]
+        self.assertEqual(default_map["trigger"], "south")
+        self.assertEqual(default_map["click"], "east")
+        custom = validate_gamepad_config({
+            "button_map": {"trigger": "north", "click": "none"}})["button_map"]
+        self.assertEqual(custom["trigger"], "north")
+        self.assertIsNone(custom["click"])
+        self.assertEqual(custom["home"], "start")
+        for value in ({"mode": "shell"}, {"deadzone": 2},
+                      {"sensitivity": float("nan")},
+                      {"button_map": {"trigger": "shell"}},
+                      {"button_map": {"unknown": "south"}}):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_gamepad_config(value)
 
