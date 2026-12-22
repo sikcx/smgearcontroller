@@ -1,6 +1,6 @@
 import unittest
 
-from app.controller_insights import build_controller_report
+from app.controller_insights import assess_controller_health, build_controller_report
 
 
 class ControllerInsightsTests(unittest.TestCase):
