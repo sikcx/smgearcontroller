@@ -2,7 +2,7 @@ import unittest
 
 from app.feature_suite import (BACKUP_FORMAT, VirtualGamepad, integration_report, load_feature_state, save_feature_state,
     make_backup, validate_app_profiles, validate_backup, validate_gamepad_config,
-    validate_gesture_actions)
+    validate_gesture_actions, gyro_to_stick)
 
 
 class FeatureSuiteTests(unittest.TestCase):
@@ -31,6 +31,15 @@ class FeatureSuiteTests(unittest.TestCase):
         for value in ({"mode": "shell"}, {"deadzone": 2}, {"sensitivity": float("nan")}):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_gamepad_config(value)
+
+    def test_gyro_camera_mapping_is_bounded_and_centres_noise(self):
+        self.assertEqual(gyro_to_stick([0, 0, 0]), (0, 0))
+        self.assertEqual(gyro_to_stick([20, 0, -20]), (0, 0))
+        self.assertEqual(gyro_to_stick([900, 0, -900]), (-32767, 32767))
+        self.assertEqual(gyro_to_stick([5000, 0, -5000]), (-32767, 32767))
+        self.assertEqual(gyro_to_stick(None), (0, 0))
+        with self.assertRaises(ValueError):
+            gyro_to_stick([0, 0, 0], deadzone=100, full_scale=50)
 
     def test_virtual_gamepad_does_not_open_on_construction(self):
         gamepad = VirtualGamepad()
