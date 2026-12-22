@@ -22,7 +22,8 @@ def load_profiles(path=PROFILE_FILE):
             raise ValueError("Invalid profile name")
         if not isinstance(values, dict):
             raise ValueError(f"Invalid profile: {name}")
-        profile = {key: value for key, value in values.items() if key in AIR_DEFAULTS}
+        profile = {**AIR_DEFAULTS,
+                   **{key: value for key, value in values.items() if key in AIR_DEFAULTS}}
         validate_air(profile)
         result[name] = profile
     return result
