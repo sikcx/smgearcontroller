@@ -78,7 +78,8 @@ milestone refers to a separate driver implementation.
 ## Virtual gamepad
 
 - [x] Virtual gamepad uinput device, opt-in and independently enabled; never created on startup.
-- [ ] Verify button/axis layout on the physical ET-YO324;\n- [x] Xbox-style, Nintendo-style and trigger-only mapping presets.
+- [ ] Verify button/axis layout on the physical ET-YO324;
+- [x] Xbox-style, Nintendo-style and trigger-only mapping presets.
 - [ ] Touchpad-to-stick tuning modes (absolute position and relative movement).
 - [x] Configurable stick deadzone, sensitivity, response curve and per-axis inversion.
 - [x] Physical button remapping editor with unmapped option and restore-defaults action.\n- [ ] Chord actions.
