@@ -15,7 +15,7 @@ This document is the implementation checklist for the expanded control centre. A
 | ET-YO324 live telemetry and sensor values | Needs validation |
 | Gyro air mouse | Basic movement works; responsiveness and smoothness need reworking |
 | Standalone BLE driver | Not implemented |
-| Virtual gamepad | Not implemented |
+| Virtual gamepad | Experimental opt-in uinput device; button and touchpad mapping added; Steam validation pending |
 | VR runtime bridge | Not implemented |
 
 The bundled daemon uses Bleak for BLE transport. The standalone driver
@@ -69,21 +69,21 @@ milestone refers to a separate driver implementation.
 - [ ] Editable mappings for trigger, home, back, click and volume buttons.
 - [ ] Short press, long press, double press and repeat actions.
 - [ ] Chorded button combinations with conflict detection.
-- [ ] Touchpad tap, click, swipe, directional swipe and hold gestures after coordinate semantics are verified.
+- [x] Editable gesture-to-action binding editor with strict action allowlist and persistent settings; live execution remains gated on packet/contact validation.
 - [ ] Scroll mode with direction, speed and acceleration controls.
-- [ ] Per-application and per-game mapping profiles.
+- [x] Per-application Air Mouse profiles with X11 process detection, automatic apply and saved-setting fallback; Wayland auto detection unavailable.
 - [ ] Mapping import/export and profile cloning.
 - [ ] Apply mappings through a supported uinput layer or upstream daemon configuration; do not imply local-only profiles are active mappings.
 
 ## Virtual gamepad
 
-- [ ] Virtual gamepad uinput device, opt-in and independently enabled.
+- [x] Virtual gamepad uinput device, opt-in and independently enabled; never created on startup.
 - [ ] Verified button/axis layout and selectable presets.
 - [ ] Touchpad-to-stick and gyro-to-stick modes.
 - [ ] Configurable stick deadzone, response curve and sensitivity.
 - [ ] Button remapping and chord actions.
-- [ ] Device lifecycle cleanup on disable, shutdown and errors.
-- [ ] Compatibility checks for Steam Input and SDL, followed by real testing.
+- [x] Device lifecycle cleanup on disable, shutdown and output errors.
+- [x] Read-only Steam, SDL2/SDL3, session type and uinput permission checks; real Steam/SDL testing pending.
 - [ ] No automatic creation of a virtual device until the user enables it.
 
 ## Sensor laboratory and diagnostics
@@ -103,7 +103,7 @@ milestone refers to a separate driver implementation.
 ## Bluetooth and daemon reliability
 
 - [ ] Connection lifecycle state machine and clear owner of the BLE connection.
-- [ ] Reconnect with bounded backoff and cancellation.
+- [x] Native reconnect request delegates to the existing daemon owner; no second BLE client is created. Retry policy remains daemon-owned.
 - [ ] Stale connection detection and recoverable error messages.
 - [ ] Pair/connect/disconnect controls that delegate to the one supported daemon path.
 - [ ] Battery display only when the upstream source provides a verified value.
@@ -123,11 +123,11 @@ milestone refers to a separate driver implementation.
 ## Interface and quality-of-life
 
 - [ ] Feature-focused home dashboard and controller status card.
-- [ ] Animated controller diagram with live button states.
+- [x] Native live controller diagram with observed button highlights.
 - [ ] Reusable control widgets, searchable settings and tooltips.
 - [ ] Light/dark/high-contrast themes and reduced-motion option.
 - [ ] Sensible presets: Precision, Balanced, Fast and Disabled.
-- [ ] Import/export for all profiles and calibration data.
+- [x] Native complete JSON backup/restore for settings, daemon config, Air Mouse profiles, calibration and experimental feature state.
 - [ ] Reset-to-default per feature and full settings validation.
 - [ ] Keyboard navigation, accessible labels and responsive layout.
 - [ ] Clear feature labels: Working, Experimental, Needs hardware test, Not available.
@@ -207,3 +207,23 @@ See [IDEA-BANK.md](IDEA-BANK.md) for 60 additional feature proposals and a stage
 - [x] Add a pure offline classifier for tap, hold and four directional swipes with bounded thresholds and invalid/backwards-clock handling.
 - [x] Unit tests for gesture classes, slop, invalid samples and timestamp re-anchoring.
 - [ ] Do not connect the classifier to live controller input until touch contact semantics and coordinate scaling are validated on the ET-YO324.
+
+
+## Native feature suite release 0.5.0 (2026-12-22)
+
+- [x] Explicit Enable/Disable virtual gamepad lifecycle. Physical controller buttons map to gamepad buttons; touchpad position maps to the left stick. The device is not created on startup. Steam/SDL acceptance still needs hardware validation.
+- [x] Gesture action editor with validated persistent bindings. Execution is intentionally disabled until the live touchpad contact stream is validated; this avoids triggering actions from coalesced or missed samples.
+- [x] Per-application Air Mouse profile storage and automatic X11 process matching through xdotool, with previous settings restored on app change. Wayland reports detection unavailable rather than guessing.
+- [x] Calibration capture progress and sample count; the stationary-quality gate and raw-count P90 summary remain in force.
+- [x] Steam/SDL2/SDL3 executable/library and /dev/uinput permission diagnostics.
+- [x] Reconnect control requests a restart through the existing daemon owner. It never launches a second BLE client or kills an external owner.
+- [x] Native controller illustration highlights observed button states.
+- [x] Complete backup/restore adds gesture, application and gamepad configuration to existing settings, daemon config, profiles and calibration export.
+
+## Hardware validation still required
+
+- [ ] Verify the virtual gamepad appears and behaves correctly in SDL and Steam Input on CachyOS.
+- [ ] Validate touchpad-to-stick direction, range and deadzone on the physical ET-YO324.
+- [ ] Validate X11 profile switching under real app focus changes; test Wayland fallback.
+- [ ] Validate Bluetooth recovery on dashboard-owned and externally-owned daemon setups.
+- [ ] Connect gesture action execution only after raw touch contact down/up and coordinate scaling are validated.
