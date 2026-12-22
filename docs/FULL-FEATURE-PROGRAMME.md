@@ -15,7 +15,7 @@ This document is the implementation checklist for the expanded control centre. A
 | ET-YO324 live telemetry and sensor values | Needs validation |
 | Gyro air mouse | Basic movement works; responsiveness and smoothness need reworking |
 | Standalone BLE driver | Not implemented |
-| Virtual gamepad | Experimental opt-in uinput device; button and touchpad mapping added; Steam validation pending |
+| Virtual gamepad | Experimental opt-in feature retained for compatibility; parked and not an active development priority |
 | VR runtime bridge | Not implemented |
 
 The bundled daemon uses Bleak for BLE transport. The standalone driver
@@ -75,7 +75,7 @@ milestone refers to a separate driver implementation.
 - [ ] Mapping import/export and profile cloning.
 - [ ] Apply mappings through a supported uinput layer or upstream daemon configuration; do not imply local-only profiles are active mappings.
 
-## Virtual gamepad
+## Parked: virtual gamepad (maintenance only)
 
 - [x] Virtual gamepad uinput device, opt-in and independently enabled; never created on startup.
 - [ ] Verify button/axis layout on the physical ET-YO324;
@@ -150,10 +150,10 @@ milestone refers to a separate driver implementation.
 1. Stabilise gyro drift: validate timestamp handling, raw bias, calibration quality, adaptive noise floor and emergency disable.
 2. Complete motion controls: independent axes, curves, speed limits, presets and live diagnostics.
 3. Refine button and touchpad mappings. Desktop cursor movement and physical-button support are available.
-4. Implement opt-in virtual gamepad and verify Steam/SDL compatibility.
-5. Improve Bluetooth lifecycle and daemon recovery without opening a second BLE connection.
-6. Add tray, hotkeys and per-application profiles.
-7. Investigate VR runtime integration after the controller input path is stable.
+4. Improve Bluetooth lifecycle visibility and daemon recovery without opening a second BLE connection.
+5. Add calibration history, motion replay and sensor visualisation.
+6. Improve desktop controls, tray integration and accessibility.
+7. Investigate VR runtime integration only after the stable controller input path is fully validated.
 
 ## Release rule
 
@@ -230,32 +230,29 @@ See [IDEA-BANK.md](IDEA-BANK.md) for 60 additional feature proposals and a stage
 - [ ] Validate Bluetooth recovery on dashboard-owned and externally-owned daemon setups.
 - [ ] Connect gesture action execution only after raw touch contact down/up and coordinate scaling are validated.
 
-## Roadmap priorities — virtual controller baseline and next improvements
+## Roadmap priorities — controller experience (gamepad parked)
 
-The current baseline remains an explicit opt-in uinput gamepad: physical buttons map to gamepad buttons and the touchpad maps to the left stick. No gyro camera/right-stick mapping is enabled in the application.
+Virtual gamepad work is parked. The existing opt-in code remains for compatibility, but new development is focused on the physical Gear VR controller, Air Mouse, touchpad, calibration, diagnostics and desktop usability.
+
+### Recently added
+
+- [x] **Calibration history** — retain the latest 10 successful captures, inspect raw gyro/accelerometer offsets and restore a selected snapshot.
+- [x] **First-run setup check** — non-invasive checks for Python, Bleak, evdev, BlueZ/D-Bus, desktop session and daemon status.
 
 ### Next implementation milestones
 
-- [x] **Virtual gamepad live test panel** — show live mapped buttons and left-stick values while the opt-in device is enabled.
-- [x] **Controller layout presets** — Xbox-style, Nintendo-style and trigger-only mapping presets.
-- [x] **Button remapping editor** — remap trigger, touchpad click, home, back and volume buttons, including unmapped and restore-defaults.
-- [x] **Touchpad stick tuning** — adjustable deadzone, sensitivity, response curve and X/Y inversion.
-- [x] **Game/application profiles** — save and auto-apply button/stick settings alongside Air Mouse settings for detected executables on supported X11 sessions.
-- [ ] **Gamepad diagnostics** — report whether uinput is writable, whether the virtual device exists, and whether SDL can enumerate it; distinguish detected from verified.
-- [ ] **Steam Input validation guide** — a short in-app checklist for restarting Steam, checking controller enumeration and avoiding duplicate input.
-- [ ] **Calibration wizard improvements** — guided stillness countdown, progress, retry, preview and explicit save; never silently replace existing calibration.
-- [ ] **Connection recovery panel** — visible connection stages, stale-stream warning and retry countdown delegated to the existing daemon owner.
-- [ ] **Profile backup improvements** — export/import individual gamepad profiles and validate compatibility before applying.
-- [ ] **Accessibility presets** — configurable reduced-button layouts, larger deadzones and simplified mappings, all user-editable.
-- [ ] **Release verification page** — show app version, commit, test results and separate software-test status from physical-controller validation.
+- [ ] **Offline motion trace replay** — replay exported sensor samples through the gyro math without connecting to the controller or emitting desktop input.
+- [ ] **Adaptive deadzone visualizer** — compare a measured stationary noise window with the current deadzone; never apply changes automatically.
+- [ ] **Axis mapping sandbox** — show live raw-axis direction and let the user test inversion before saving.
+- [ ] **Sensor saturation warnings** — flag repeated extrema and suspicious flat-lines while clearly labelling raw counts.
+- [ ] **Connection timeline** — show scan, connect, stream, stale, reconnect and disconnect transitions from observed daemon state.
+- [ ] **Profile compare and merge** — compare Air Mouse profiles and restore individual settings without overwriting unrelated values.
+- [ ] **Motion clutch** — hold-to-enable Air Mouse motion with a visible paused state and emergency release.
+- [ ] **Searchable action palette** — keyboard shortcut to find pages and safe app actions.
+- [ ] **Accessibility pass** — focus indicators, keyboard navigation, reduced-motion option and readable high-contrast mode.
+- [ ] **Release health page** — app version, commit, test status and separate hardware-validation status.
 
-### Build sequence
+The virtual gamepad remains opt-in and unchanged unless explicitly revisited. No new Steam/SDL/gamepad features are planned in this roadmap.
 
-1. Verify the existing opt-in gamepad lifecycle and button/touchpad mapping with an SDL test panel.
-2. Add layout presets and editable button mappings.
-3. Add touchpad deadzone/sensitivity/response tuning with preview and tests.
-4. Add per-game profiles and profile import/export.
-5. Improve calibration and Bluetooth recovery visibility.
-6. Finish accessibility, release-health and hardware-validation checklists.
 
 Every gamepad enhancement must preserve the opt-in device lifecycle, release all held inputs on disable/error/shutdown, and remain clearly labelled experimental until tested on the physical ET-YO324 and confirmed in SDL/Steam.
