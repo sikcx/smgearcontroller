@@ -78,8 +78,12 @@ def save_air(values):
 def _valid_calibration_snapshot(value):
     if not isinstance(value, dict):
         raise ValueError("Calibration snapshot must be an object")
-    if not isinstance(value.get("samples"), int) or value["samples"] < 1:
+    if (isinstance(value.get("samples"), bool) or
+            not isinstance(value.get("samples"), int) or value["samples"] < 1):
         raise ValueError("Calibration snapshot sample count is invalid")
+    if (isinstance(value.get("updated"), bool) or
+            not isinstance(value.get("updated"), int) or value["updated"] < 0):
+        raise ValueError("Calibration snapshot timestamp is invalid")
     for key in ("gyroscope_offset", "accelerometer_offset"):
         axes = value.get(key)
         if not isinstance(axes, dict) or set(axes) != set("xyz"):
@@ -87,6 +91,23 @@ def _valid_calibration_snapshot(value):
         for number in axes.values():
             if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
                 raise ValueError(f"Calibration snapshot {key} contains an invalid value")
+    quality = value.get("stationary_quality")
+    if not isinstance(quality, dict):
+        raise ValueError("Calibration snapshot quality summary is invalid")
+    for sensor in ("gyroscope_raw", "accelerometer_raw"):
+        axes = quality.get(sensor)
+        if not isinstance(axes, dict) or set(axes) != set("xyz"):
+            raise ValueError(f"Calibration snapshot {sensor} quality is invalid")
+        for axis_data in axes.values():
+            if not isinstance(axis_data, dict):
+                raise ValueError("Calibration quality axis must be an object")
+            for metric in ("median", "p90_deviation"):
+                number = axis_data.get(metric)
+                if (isinstance(number, bool) or not isinstance(number, (int, float))
+                        or not math.isfinite(number)):
+                    raise ValueError(f"Calibration quality {metric} is invalid")
+            if axis_data["p90_deviation"] < 0:
+                raise ValueError("Calibration quality spread cannot be negative")
     return value
 
 
