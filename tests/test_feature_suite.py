@@ -51,8 +51,10 @@ class FeatureSuiteTests(unittest.TestCase):
 
     def test_integration_report_is_non_destructive(self):
         report = integration_report()
-        self.assertIn("steam", report)
-        self.assertIn("display", report)
+        self.assertEqual(set(report), {
+            "steam", "steamcmd", "sdl2", "sdl3", "session", "display",
+            "steam_runtime", "sdl2_library", "sdl3_library", "uinput_writable",
+        })
 
     def test_feature_state_round_trip(self):
         import tempfile
