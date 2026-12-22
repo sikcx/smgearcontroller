@@ -1217,7 +1217,8 @@ class ControlWindow(Gtk.ApplicationWindow):
         checks = collect_setup_checks(self.last_frame or {})
         lines = []
         for key, item in checks.items():
-            status = "READY" if item["ok"] else "CHECK"
+            status = ("READY" if item["ok"] else
+                      "OPTIONAL" if key == "evdev" else "CHECK")
             lines.append(f"{status} · {key.replace('_', ' ').title()} — {item['detail']}")
         self.setup_results.set_text("\\n".join(lines))
 
@@ -1587,10 +1588,19 @@ class ControlWindow(Gtk.ApplicationWindow):
         gyro = item["gyroscope_offset"]
         accel = item["accelerometer_offset"]
         quality = item.get("stationary_quality", {})
+        spreads = []
+        if isinstance(quality, dict):
+            for sensor in ("gyroscope_raw", "accelerometer_raw"):
+                axes = quality.get(sensor, {})
+                if isinstance(axes, dict):
+                    spreads.extend(float(value.get("p90_deviation", 0))
+                                   for value in axes.values() if isinstance(value, dict))
+        spread_text = (f"max P90 spread {max(spreads):.2f} raw counts"
+                       if spreads else "quality summary unavailable")
         self.calibration_history_detail.set_text(
             f"Gyro offset · X {gyro['x']:.2f}  Y {gyro['y']:.2f}  Z {gyro['z']:.2f}\n"
             f"Accel offset · X {accel['x']:.2f}  Y {accel['y']:.2f}  Z {accel['z']:.2f}\n"
-            f"Stationary check · {quality.get('label', 'not recorded') if isinstance(quality, dict) else 'not recorded'}")
+            f"Stationary check · {spread_text}")
 
     def restore_selected_calibration(self, _button):
         index = self.calibration_history_picker.get_selected()
