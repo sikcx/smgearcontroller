@@ -227,3 +227,33 @@ See [IDEA-BANK.md](IDEA-BANK.md) for 60 additional feature proposals and a stage
 - [ ] Validate X11 profile switching under real app focus changes; test Wayland fallback.
 - [ ] Validate Bluetooth recovery on dashboard-owned and externally-owned daemon setups.
 - [ ] Connect gesture action execution only after raw touch contact down/up and coordinate scaling are validated.
+
+## Roadmap priorities — virtual controller baseline and next improvements
+
+The current baseline remains an explicit opt-in uinput gamepad: physical buttons map to gamepad buttons and the touchpad maps to the left stick. No gyro camera/right-stick mapping is enabled in the application.
+
+### Next implementation milestones
+
+- [ ] **Virtual gamepad test panel** — show live button/axis values and device connection state without needing to launch a game.
+- [ ] **Controller layout presets** — generic gamepad and Xbox-style layouts, with a clear display of each physical-to-virtual mapping.
+- [ ] **Button remapping editor** — remap trigger, touchpad click, home, back and volume buttons; validate conflicts and provide a restore-defaults action.
+- [ ] **Touchpad stick tuning** — adjustable deadzone, sensitivity, axis inversion and response curve, with a live preview and safe defaults.
+- [ ] **Game/application profiles** — save separate button and stick settings per executable, show the active profile and provide a manual override.
+- [ ] **Gamepad diagnostics** — report whether uinput is writable, whether the virtual device exists, and whether SDL can enumerate it; distinguish detected from verified.
+- [ ] **Steam Input validation guide** — a short in-app checklist for restarting Steam, checking controller enumeration and avoiding duplicate input.
+- [ ] **Calibration wizard improvements** — guided stillness countdown, progress, retry, preview and explicit save; never silently replace existing calibration.
+- [ ] **Connection recovery panel** — visible connection stages, stale-stream warning and retry countdown delegated to the existing daemon owner.
+- [ ] **Profile backup improvements** — export/import individual gamepad profiles and validate compatibility before applying.
+- [ ] **Accessibility presets** — configurable reduced-button layouts, larger deadzones and simplified mappings, all user-editable.
+- [ ] **Release verification page** — show app version, commit, test results and separate software-test status from physical-controller validation.
+
+### Build sequence
+
+1. Verify the existing opt-in gamepad lifecycle and button/touchpad mapping with an SDL test panel.
+2. Add layout presets and editable button mappings.
+3. Add touchpad deadzone/sensitivity/response tuning with preview and tests.
+4. Add per-game profiles and profile import/export.
+5. Improve calibration and Bluetooth recovery visibility.
+6. Finish accessibility, release-health and hardware-validation checklists.
+
+Every gamepad enhancement must preserve the opt-in device lifecycle, release all held inputs on disable/error/shutdown, and remain clearly labelled experimental until tested on the physical ET-YO324 and confirmed in SDL/Steam.
