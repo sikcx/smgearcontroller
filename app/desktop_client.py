@@ -159,11 +159,12 @@ class DesktopClient:
                 callback(result)
         threading.Thread(target=run, name="desktop-action", daemon=True).start()
 
-    def calibrate(self, callback):
+    def calibrate(self, callback, progress_callback=None):
         def run():
             try:
                 samples, seen = [], set()
                 end = time.monotonic() + 5
+                started = time.monotonic()
                 for frame in stream_frames("http://127.0.0.1:8765/events", timeout=3):
                     if self.closed.is_set():
                         return
@@ -176,6 +177,10 @@ class DesktopClient:
                             samples.append({"timestamp_raw": tick,
                                             "gyroscope_raw": dict(zip("xyz", sample["gyro"])),
                                             "accelerometer_raw": dict(zip("xyz", sample["accel"]))})
+                    remaining = max(0.0, end - time.monotonic())
+                    if progress_callback and not self.closed.is_set():
+                        progress_callback({"seconds": min(5, int(time.monotonic() - started)),
+                                           "remaining": remaining, "samples": len(samples)})
                     if time.monotonic() >= end:
                         break
                 else:
@@ -195,3 +200,4 @@ class DesktopClient:
             if not self.closed.is_set():
                 callback(result)
         threading.Thread(target=run, name="desktop-calibration", daemon=True).start()
+
