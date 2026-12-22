@@ -3,7 +3,8 @@ import math
 
 AIR_DEFAULTS = {"enabled": False, "sensitivity": 1., "x_sensitivity": 1., "y_sensitivity": 1.,
                 "smoothing": .15, "deadzone": 12., "response_curve": 1., "max_speed": 1800.,
-                "invert_x": False, "invert_y": False, "horizontal_axis": "z", "vertical_axis": "x"}
+                "invert_x": False, "invert_y": False, "horizontal_axis": "z", "vertical_axis": "x",
+                "clutch_button": "none"}
 
 
 def validate_air(values, allow_extra=False):
@@ -21,6 +22,9 @@ def validate_air(values, allow_extra=False):
     for key in ("horizontal_axis", "vertical_axis"):
         if key in values and values[key] not in ("x", "y", "z"):
             raise ValueError(f"Invalid {key}")
+    if values.get("clutch_button", "none") not in (
+            "none", "trigger", "click", "home", "back", "vol_up", "vol_down"):
+        raise ValueError("Invalid clutch_button")
     for key in ("enabled", "invert_x", "invert_y"):
         if key in values and not isinstance(values[key], bool):
             raise ValueError(f"{key} must be boolean")
