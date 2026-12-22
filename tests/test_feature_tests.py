@@ -85,10 +85,13 @@ class FeatureTestTests(unittest.TestCase):
         d = InputDiagnostics()
         d.feed(packet())
         source = SimpleNamespace(input_diagnostics=d, snapshot=lambda: {
-            "state": "connected", "packet": {"touch": (2, 3)}})
+            "state": "connected", "packet": {"touch": (2, 3)},
+            "events": [(float(i), "KEY_A", 1) for i in range(55)]})
         snapshot = desktop_snapshot(source)
         self.assertTrue(live_available(snapshot))
         self.assertEqual(snapshot["diagnostics"]["samples"], 3)
+        self.assertEqual(len(snapshot["events"]), 40)
+        self.assertEqual(snapshot["events"][0][0], 15.0)
         self.assertTrue(all(run_self_tests().values()))
 
 
