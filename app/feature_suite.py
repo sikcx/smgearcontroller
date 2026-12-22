@@ -90,6 +90,31 @@ def validate_gamepad_config(value):
             "deadzone": float(deadzone), "button_map": button_map}
 
 
+def touchpad_to_stick(touch, sensitivity=1.0, deadzone=0.12):
+    """Convert a 0..1023 touchpad position into a bounded left-stick vector."""
+    if not isinstance(touch, (list, tuple)) or len(touch) < 2:
+        return (0, 0)
+    if (isinstance(sensitivity, bool) or not isinstance(sensitivity, (int, float))
+            or not math.isfinite(sensitivity) or not 0.1 <= sensitivity <= 4.0):
+        raise ValueError("Gamepad sensitivity must be between 0.1 and 4.0")
+    if (isinstance(deadzone, bool) or not isinstance(deadzone, (int, float))
+            or not math.isfinite(deadzone) or not 0 <= deadzone <= 0.8):
+        raise ValueError("Gamepad deadzone must be between 0 and 0.8")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+           for v in touch[:2]):
+        raise ValueError("Touchpad coordinates must be finite numbers")
+    x = max(0.0, min(1023.0, float(touch[0])))
+    y = max(0.0, min(1023.0, float(touch[1])))
+    axis_x, axis_y = (x - 511.5) / 511.5, (y - 511.5) / 511.5
+    radius = min(1.0, math.hypot(axis_x, axis_y))
+    if radius <= deadzone:
+        return (0, 0)
+    scaled_radius = min(1.0, (radius - deadzone) / max(0.001, 1.0 - deadzone)
+                        * sensitivity)
+    factor = scaled_radius / radius
+    return (round(axis_x * factor * 32767), round(axis_y * factor * 32767))
+
+
 def integration_report():
     """Report available desktop integration tools without launching them."""
     return {
