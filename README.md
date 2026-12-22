@@ -1,6 +1,6 @@
 # Gear VR Control Center — CachyOS
 
-**Application version: 0.6.0** (development branch: `gui-redesign`)
+**Application version: 0.7.0** (development branch: `gui-redesign`)
 
 A native GTK4 control center, optional browser dashboard and BLE/uinput daemon
 for the Samsung Gear VR Controller **ET-YO324 / SM-R324** on Linux. The daemon
@@ -243,3 +243,14 @@ The button's normal mapping remains unchanged.
 The Touchpad page also tracks observed coordinate minima/maxima and range coverage
 for the current preview session. These are desktop UI status samples, not a raw
 BLE packet count or a claim about the controller's full physical sensor range.
+
+
+## Controller health assessment (v0.7.0)
+
+The native Diagnostics page can build a read-only health assessment from telemetry
+already observed by the app. It highlights connection state, stream freshness,
+low reported battery, available sensor vectors and saved calibration, then
+includes the underlying 30-point report. Use **Copy report** to share the complete
+text with a support request. Missing telemetry is labelled as limited information,
+not automatically diagnosed as broken hardware. The report does not open a BLE
+connection, send controller input or include the Bluetooth address.
