@@ -42,7 +42,7 @@ milestone refers to a separate driver implementation.
 - [x] Explicit stationary bias capture with a raw-count stability gate.
 - [x] Read-only rolling drift estimate and per-axis noise sigma in the native Air Mouse page; corrected-rate display remains deferred until its output semantics are validated.
 - [ ] One-click recenter and explicit calibration countdown.
-- [ ] Calibration quality score, sample count, variance and save/redo feedback.
+- [x] Calibration sample count and per-sensor P90 spread feedback after a successful stationary capture; calibration redo remains manual.
 - [ ] Deadzone modes: fixed, adaptive noise-floor and disabled.
 - [ ] Low-latency preset for the separate smoothing and response controls.
 - [ ] Verify axis mapping and inversion on physical hardware. Raw-axis selection is available.
@@ -65,7 +65,7 @@ milestone refers to a separate driver implementation.
 
 ## Controller input suite
 
-- [ ] Complete physical button event viewer with press/release timestamps.
+- [x] Bounded recent virtual input event viewer with timestamps and press/release/repeat labels; physical packet-level completeness still needs hardware validation.
 - [ ] Editable mappings for trigger, home, back, click and volume buttons.
 - [ ] Short press, long press, double press and repeat actions.
 - [ ] Chorded button combinations with conflict detection.
@@ -190,3 +190,13 @@ Only mark a feature complete after its code, tests and required hardware validat
 - [x] Read-only quality hint (collecting, steady, variable or noisy) and manual sample-window reset.
 - [x] Unit tests for empty data, stationary bias, variation, bounded history and invalid values.
 - [ ] Validate thresholds and display behaviour against physical ET-YO324 sessions. These raw-count estimates do not modify calibration or pointer output.
+
+
+## Event log and calibration feedback (2026-12-22)
+
+- [x] Expose the daemon's bounded recent virtual output events through the localhost-only desktop snapshot.
+- [x] Native timestamped event log with press/release/repeat labels and clear control.
+- [x] Calibration completion reports sample count and maximum per-axis P90 spread for gyro and accelerometer raw counts.
+- [ ] Validate event labels and calibration feedback against a physical controller session.
+
+See [IDEA-BANK.md](IDEA-BANK.md) for 60 additional feature proposals and a staged build order.
