@@ -23,6 +23,7 @@ except (ImportError, ValueError) as exc:
 
 from .daemon_control import DaemonControl, process_identity
 from .connection_history import ConnectionHistory
+from .battery_monitor import BatteryHistory
 from .desktop_client import (AIR_DEFAULTS, CALIBRATION, DAEMON_CONFIG, DesktopClient, input_config,
                              load_air, read_json, save_air, load_calibration_history,
                              restore_calibration_snapshot)
@@ -113,6 +114,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.closing = False
         self.last_frame = None
         self.connection_history = ConnectionHistory()
+        self.battery_history = BatteryHistory()
         self.live_test = None
         self.session_history = deque(maxlen=128)
         self.session_samples = deque(maxlen=600)
@@ -343,6 +345,10 @@ class ControlWindow(Gtk.ApplicationWindow):
                 ("battery", "Battery")):
             value = Gtk.Label(label="Waiting for telemetry", xalign=1)
             self.session_summary[key] = self.row(box, label, value)
+        self.battery_trend_label = Gtk.Label(
+            label="Battery trend · waiting for reported level changes", xalign=0, wrap=True)
+        self.battery_trend_label.add_css_class("dim-label")
+        box.append(self.battery_trend_label)
         self.connection_event_label = Gtk.Label(label="Waiting for connection event", xalign=1, wrap=True)
         self.row(box, "Last connection event", self.connection_event_label)
         reset_connection = Gtk.Button(label="Reset connection statistics")
@@ -414,6 +420,15 @@ class ControlWindow(Gtk.ApplicationWindow):
             self.session_summary["jitter"].set_text(f"{variance ** 0.5:.1f} ms")
         self.session_summary["buttons"].set_text(str(sum(self.session_button_counts.values())))
         battery = frame.get("battery")
+        if self.battery_history.add(battery, now=now):
+            battery_report = self.battery_history.report()
+            if battery_report["current"] is not None:
+                trend = (f" · {battery_report['rate_percent_per_hour']:+.1f}%/h"
+                         if battery_report["rate_percent_per_hour"] is not None
+                         else " · collecting 5-minute trend")
+                self.battery_trend_label.set_text(
+                    f"Battery history · {battery_report['minimum']}–{battery_report['maximum']}%"
+                    f" · change {battery_report['change_percent']:+d}%{trend}")
         self.session_summary["battery"].set_text(
             f"{battery}%" if isinstance(battery, (int, float)) and 0 <= battery <= 100
             else "Not reported by daemon")
@@ -497,6 +512,8 @@ class ControlWindow(Gtk.ApplicationWindow):
     def reset_session_capture(self, _button):
         self.session_history.clear()
         self.session_samples.clear()
+        self.battery_history.reset()
+        self.battery_trend_label.set_text("Battery trend · waiting for reported level changes")
         self.session_started_at = time.time()
         self.session_packets = 0
         self.session_button_counts.clear()
