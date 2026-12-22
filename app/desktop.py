@@ -33,7 +33,7 @@ from .version import APP_NAME, VERSION, read_build_info
 from .gyro_drift import GyroDriftMonitor
 from .feature_suite import (VirtualGamepad, active_application_id, integration_report,
                              load_feature_state, make_backup, read_backup, save_feature_state,
-                             validate_backup, write_backup, GESTURES, GESTURE_ACTIONS)
+                             validate_backup, write_backup, GESTURES, GESTURE_ACTIONS, gyro_to_stick)
 
 
 class ControlWindow(Gtk.ApplicationWindow):
