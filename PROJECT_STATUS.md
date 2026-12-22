@@ -121,3 +121,12 @@ The connection monitor also shows the most recent observed connection event/reas
 ## Native gyro drift and noise monitor (2026-12-22)
 
 The native Air Mouse page now maintains a bounded 120-sample rolling estimate of per-axis raw gyro mean (bias estimate) and population standard deviation (noise sigma). A conservative sample/noise hint and manual reset are provided. This is read-only telemetry: it does not change saved calibration or pointer movement, and all values remain raw counts. Added unit tests for empty/collecting states, stationary bias, noisy variation, bounded history, reset and invalid values. Physical-device threshold validation remains pending.
+
+
+## Event timeline and calibration feedback (2026-12-22)
+
+- Desktop status snapshots now include the daemon's bounded recent virtual output event history (maximum 40 events).
+- Native Controller → Output event log shows local timestamps and PRESS/RELEASE/REPEAT states. These are virtual output events, not a lossless raw physical-button log.
+- Successful calibration now reports sample count and maximum per-axis P90 spread for gyro and accelerometer, explicitly labelled as raw counts.
+- Added a 60-item product/engineering idea bank at docs/IDEA-BANK.md. It separates proposals from implemented features and retains the stable Python BLE/no undocumented-write rules.
+- Physical ET-YO324 validation remains pending.
