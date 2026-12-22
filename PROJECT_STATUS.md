@@ -180,3 +180,11 @@ calibration, sensor analysis and Bluetooth reliability.
   compatibility and touchpad range tracking.
 - Added Python source compilation to CI.
 - Virtual gamepad remains parked; no new gamepad or Steam/SDL features were added.
+
+
+## Version 0.6.0 (2026-12-22)
+
+The application version is now 0.6.0. This is a minor pre-1.0 feature release
+covering the read-only 30-point controller health report and the latest
+controller diagnostics work. The About page reads this value directly from
+`app/version.py`; no separate manual UI version needs to be maintained.
