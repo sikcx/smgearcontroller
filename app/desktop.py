@@ -33,6 +33,7 @@ from .profile_store import load_profiles, save_profile, delete_profile
 from .version import APP_NAME, VERSION, read_build_info
 from .gyro_drift import GyroDriftMonitor
 from .setup_checks import collect_setup_checks
+from .touchpad_diagnostics import TouchpadRangeTracker
 from .feature_suite import (VirtualGamepad, active_application_id, integration_report,
                              load_feature_state, make_backup, read_backup, save_feature_state,
                              validate_backup, write_backup, GESTURES, GESTURE_ACTIONS, touchpad_to_stick)
@@ -119,6 +120,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.session_button_counts = {}
         self.session_previous_buttons = set()
         self.touchpad_trail = deque(maxlen=24)
+        self.touchpad_range_tracker = TouchpadRangeTracker()
         self.touchpad_active = False
         self.last_output_event_count = 0
         self.output_event_lines = deque(maxlen=40)
@@ -1635,6 +1637,9 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.touchpad_preview.set_draw_func(self.draw_touchpad_preview)
         box.append(self.touchpad_preview)
         self.touchpad_readout = Gtk.Label(label="Touch inactive · X — · Y —", xalign=0)
+        self.touchpad_range_readout = Gtk.Label(
+            label="Observed range · waiting for touch samples", xalign=0, wrap=True)
+        self.touchpad_range_readout.add_css_class("dim-label")
         touch_actions = Gtk.Box(spacing=8)
         clear_trail = Gtk.Button(label="Clear movement trail")
         clear_trail.connect("clicked", self.clear_touchpad_trail)
@@ -1643,6 +1648,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         touch_actions.append(clear_trail)
         touch_actions.append(reset_touch)
         box.append(self.touchpad_readout)
+        box.append(self.touchpad_range_readout)
         box.append(touch_actions)
         try:
             config = input_config.read_settings(DAEMON_CONFIG)
@@ -1737,6 +1743,18 @@ class ControlWindow(Gtk.ApplicationWindow):
             cr.arc(px, py, 5, 0, math.tau)
             cr.fill()
 
+    def update_touchpad_range_readout(self):
+        report = self.touchpad_range_tracker.snapshot()
+        if not report["count"]:
+            self.touchpad_range_readout.set_text("Observed range · waiting for touch samples")
+            return
+        x, y = report["x"], report["y"]
+        self.touchpad_range_readout.set_text(
+            f"Observed range · X {x['minimum']:.0f}–{x['maximum']:.0f} "
+            f"({x['coverage_percent']:.1f}%) · "
+            f"Y {y['minimum']:.0f}–{y['maximum']:.0f} "
+            f"({y['coverage_percent']:.1f}%) · {report['count']} UI samples")
+ 
     def update_air_mouse_monitor(self, frame):
         imu = (frame.get("imu") or [{}])[-1]
         gyro = imu.get("gyro")
@@ -1786,8 +1804,10 @@ class ControlWindow(Gtk.ApplicationWindow):
 
     def clear_touchpad_trail(self, _button):
         self.touchpad_trail.clear()
+        self.touchpad_range_tracker.reset()
+        self.touchpad_range_readout.set_text("Observed range · waiting for touch samples")
         self.touchpad_preview.queue_draw()
-        self.action_label.set_text("Touchpad movement trail cleared.")
+        self.action_label.set_text("Touchpad trail and observed range reset.")
 
     def reset_touchpad_settings(self, _button):
         try:
@@ -1972,14 +1992,17 @@ class ControlWindow(Gtk.ApplicationWindow):
         touch = frame.get("touch")
         if isinstance(touch, (list, tuple)) and len(touch) >= 2:
             try:
-                point = (max(0.0, min(1023.0, float(touch[0]))),
-                         max(0.0, min(1023.0, float(touch[1]))))
+                raw_point = (float(touch[0]), float(touch[1]))
+                self.touchpad_range_tracker.add(raw_point)
+                point = (max(0.0, min(1023.0, raw_point[0])),
+                         max(0.0, min(1023.0, raw_point[1])))
                 if not self.touchpad_active:
                     self.touchpad_trail.clear()
                 self.touchpad_active = True
                 self.touchpad_trail.append(point)
                 self.touchpad_readout.set_text(
                     f"Finger detected · X {point[0]:.0f} / 1023 · Y {point[1]:.0f} / 1023")
+                self.update_touchpad_range_readout()
             except (TypeError, ValueError):
                 self.touchpad_readout.set_text("Touch data unavailable")
         else:
