@@ -36,6 +36,7 @@ The dashboard includes:
 - Opt-in virtual uinput gamepad with physical button remapping, Xbox-style/Nintendo-style/trigger-only presets, touchpad-to-left-stick deadzone/sensitivity/response-curve controls, X/Y inversion, live mapped-input readout and per-application gamepad profiles on supported X11 sessions. The device is not created until explicitly enabled.
 - Editable dashboard mapping profiles stored locally; applying them to the upstream daemon is not yet wired.
 - System diagnostics for Python, Bleak, Bluetooth CLI, `/dev/uinput` availability and daemon reachability.
+- Read-only 30-point controller health report covering connection/stream quality, touchpad/button input, sensor telemetry, and calibration age/quality.
 - Bounded in-memory telemetry history (up to 600 packets), packet-rate/uptime statistics, a live gyro trend chart and button-transition timeline.
 - Native session monitor with bounded capture and clipboard export to JSON or CSV; JSON includes per-axis raw sensor statistics, sampled update timing summaries, observed button press/release edges and data-quality checks for invalid, duplicate or out-of-order timestamps and long desktop-update pauses; exports omit Bluetooth addresses.
 - Desktop connection-session tracking with live connection uptime, observed disconnect counts, last connection event/reason and a reset control; stream errors end the active session and are shown as offline events.
