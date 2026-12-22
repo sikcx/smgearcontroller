@@ -1,5 +1,6 @@
 """Non-GTK desktop backend. The monitor never starts or stops the daemon."""
 import json
+import math
 import http.client
 import os
 import statistics
@@ -21,6 +22,8 @@ from .settings_lock import read_for_update, settings_transaction
 CONFIG_DIR = Path.home() / ".config" / "gearvr-control-center"
 SETTINGS = CONFIG_DIR / "settings.json"
 CALIBRATION = CONFIG_DIR / "calibration.json"
+CALIBRATION_HISTORY = CONFIG_DIR / "calibration-history.json"
+CALIBRATION_HISTORY_LIMIT = 10
 DAEMON_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "vrcontroller" / "config.toml"
 
 
@@ -72,12 +75,49 @@ def save_air(values):
         write_json(SETTINGS, data)
 
 
+def _valid_calibration_snapshot(value):
+    if not isinstance(value, dict):
+        raise ValueError("Calibration snapshot must be an object")
+    if not isinstance(value.get("samples"), int) or value["samples"] < 1:
+        raise ValueError("Calibration snapshot sample count is invalid")
+    for key in ("gyroscope_offset", "accelerometer_offset"):
+        axes = value.get(key)
+        if not isinstance(axes, dict) or set(axes) != set("xyz"):
+            raise ValueError(f"Calibration snapshot {key} is invalid")
+        for number in axes.values():
+            if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
+                raise ValueError(f"Calibration snapshot {key} contains an invalid value")
+    return value
+
+
+def load_calibration_history():
+    data = read_json(CALIBRATION_HISTORY, {"snapshots": []}, strict=True)
+    snapshots = data.get("snapshots")
+    if not isinstance(snapshots, list) or len(snapshots) > CALIBRATION_HISTORY_LIMIT:
+        raise ValueError("Calibration history is invalid")
+    return [_valid_calibration_snapshot(item) for item in snapshots]
+
+
+def restore_calibration_snapshot(index):
+    snapshots = load_calibration_history()
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(snapshots):
+        raise ValueError("Select a valid calibration snapshot")
+    selected = dict(snapshots[index])
+    _valid_calibration_snapshot(selected)
+    write_json(CALIBRATION, selected)
+    return selected
+
+
 def save_calibration(samples):
     quality = stationary_quality(samples)
     result = {"samples": len(samples), "updated": int(time.time()), "stationary_quality": quality}
     for field in ("gyroscope_raw", "accelerometer_raw"):
         result[field.replace("_raw", "_offset")] = {
             axis: statistics.median(s[field][axis] for s in samples) for axis in "xyz"}
+    _valid_calibration_snapshot(result)
+    history = load_calibration_history()
+    history.insert(0, result)
+    write_json(CALIBRATION_HISTORY, {"snapshots": history[:CALIBRATION_HISTORY_LIMIT]})
     write_json(CALIBRATION, result)
     return result
 
