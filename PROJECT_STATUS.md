@@ -164,3 +164,19 @@ state. It does not start services, install packages or open BLE connections.
 Virtual gamepad work is parked; existing opt-in code remains for compatibility.
 The active roadmap is focused on the physical controller, Air Mouse, touchpad,
 calibration, sensor analysis and Bluetooth reliability.
+
+
+## Controller-focused pass 2 and 3 (2026-12-22)
+
+- Added an optional Air Mouse motion clutch bound to a physical controller button.
+  Holding it pauses pointer motion and resets gyro integration; release starts from
+  a fresh sample to prevent cursor jumps. The setting is validated, included in
+  Air Mouse profiles and defaults safely to disabled. Older profiles are migrated
+  in memory with current defaults.
+- Added touchpad range diagnostics to the live preview: observed X/Y min/max,
+  coverage percentage and UI sample count. Invalid/out-of-range samples are
+  ignored by the tracker, and the clear action resets both the trail and range.
+- Added unit tests for clutch validation, pause/re-anchor behavior, profile
+  compatibility and touchpad range tracking.
+- Added Python source compilation to CI.
+- Virtual gamepad remains parked; no new gamepad or Steam/SDL features were added.
