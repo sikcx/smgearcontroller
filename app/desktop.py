@@ -136,6 +136,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.virtual_gamepad = VirtualGamepad()
         self.gamepad_pressed = set()
         self.pre_app_profile_air = None
+        self.pre_app_profile_gamepad = None
         self.last_profile_app = None
         self.last_profile_check = 0.0
         self.client = DesktopClient(self.queue_frame, self.queue_error)
@@ -880,7 +881,8 @@ class ControlWindow(Gtk.ApplicationWindow):
             profiles = dict(self.feature_state["app_profiles"])
             profiles[app_id] = {"label": self.app_profile_label.get_text().strip(),
                                 "air_mouse": self.current_air_values(),
-                                "gesture_actions": self.feature_state["gesture_actions"]}
+                                "gesture_actions": self.feature_state["gesture_actions"],
+                                "gamepad": self.feature_state["gamepad"]}
             self.feature_state = save_feature_state(
                 self.feature_state_path, dict(self.feature_state, app_profiles=profiles))
             self.refresh_app_profile_list()
@@ -908,16 +910,39 @@ class ControlWindow(Gtk.ApplicationWindow):
             if self.pre_app_profile_air is not None:
                 save_air(self.pre_app_profile_air)
                 self.pre_app_profile_air = None
-            if profile and profile.get("air_mouse"):
-                self.pre_app_profile_air = load_air()
-                save_air(profile["air_mouse"])
+            if self.pre_app_profile_gamepad is not None:
+                self.feature_state = save_feature_state(
+                    self.feature_state_path,
+                    dict(self.feature_state, gamepad=self.pre_app_profile_gamepad))
+                self.pre_app_profile_gamepad = None
+            if profile:
+                if profile.get("air_mouse"):
+                    self.pre_app_profile_air = load_air()
+                    save_air(profile["air_mouse"])
+                if profile.get("gamepad"):
+                    self.pre_app_profile_gamepad = dict(self.feature_state["gamepad"])
+                    self.feature_state = save_feature_state(
+                        self.feature_state_path,
+                        dict(self.feature_state, gamepad=profile["gamepad"]))
+                    self.refresh_gamepad_controls_from_state()
                 self.app_profile_status.set_text(
                     f"Active application profile: {profile.get('label') or app_id}")
             elif app_id:
                 self.app_profile_status.set_text(
-                    f"No profile for {app_id}; restored previous Air Mouse settings.")
+                    f"No profile for {app_id}; restored previous Air Mouse and gamepad settings.")
         except (OSError, ValueError, TypeError) as exc:
             self.app_profile_status.set_text(f"Profile could not be applied: {exc}")
+
+    def refresh_gamepad_controls_from_state(self):
+        config = self.feature_state["gamepad"]
+        self.gamepad_sensitivity.set_value(float(config.get("sensitivity", 1.0)))
+        self.gamepad_deadzone.set_value(float(config.get("deadzone", 0.12)))
+        mapping = config.get("button_map", {})
+        for physical, picker in self.gamepad_map_widgets.items():
+            target = mapping.get(physical)
+            shown = "Unmapped" if target in (None, "none") else target
+            picker.set_selected(self.gamepad_targets.index(shown)
+                                if shown in self.gamepad_targets else 0)
 
     def sync_virtual_gamepad(self, frame):
         if not self.virtual_gamepad.enabled:
