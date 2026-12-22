@@ -122,10 +122,15 @@ def assess_controller_health(report):
             "level": "ok", "title": "Controller connection",
             "detail": "The controller is reported as connected."
         })
-    else:
+    elif state in ("disconnected", "offline", "error"):
         findings.append({
             "level": "warning", "title": "Controller connection",
-            "detail": "The controller is not currently reported as connected."
+            "detail": "The controller is explicitly reported as disconnected."
+        })
+    else:
+        findings.append({
+            "level": "info", "title": "Controller connection",
+            "detail": "Connection state has not yet been confirmed."
         })
 
     freshness = report.get("stream_freshness")
