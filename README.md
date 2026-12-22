@@ -17,7 +17,7 @@ under its MIT license. See `daemon/LICENSE`.
 | ET-YO324 live telemetry and sensor values | Needs validation |
 | Gyro air mouse | Timestamped rate processing implemented; physical tuning still needs validation |
 | Standalone BLE driver | Not implemented |
-| Virtual gamepad | Not implemented |
+| Virtual gamepad | Experimental opt-in uinput device with touchpad stick, button remapping, deadzone/sensitivity tuning and live readout; physical Steam/SDL validation pending |
 | VR runtime bridge | Not implemented |
 
 The bundled daemon uses Bleak for BLE transport. The standalone driver entry
@@ -33,7 +33,7 @@ The dashboard includes:
 - Upstream default input reference and a direct TOML config editor.
 - Interactive raw-sensor baseline capture with saved reference offsets.
 - Gyro air-mouse output through Linux uinput, with sensitivity, smoothing, motion deadzone, axis inversion and a stationary gyro-bias calibration action.
-- Physical button-state monitor and gamepad layout/deadzone preference tester (no virtual uinput device is created).
+- Opt-in virtual uinput gamepad with physical button mappings, touchpad-to-left-stick output, configurable button remapping, deadzone/sensitivity controls and live mapped-input readout. The device is not created until explicitly enabled.
 - Editable dashboard mapping profiles stored locally; applying them to the upstream daemon is not yet wired.
 - System diagnostics for Python, Bleak, Bluetooth CLI, `/dev/uinput` availability and daemon reachability.
 - Bounded in-memory telemetry history (up to 600 packets), packet-rate/uptime statistics, a live gyro trend chart and button-transition timeline.
@@ -71,7 +71,7 @@ The dashboard includes:
 - The bundled daemon emits optional gyro and keyboard output through Linux
   uinput, even when both interfaces are closed. The gamepad page stores
   preferences without creating a virtual gamepad.
-- Gyro pointer output is an early hardware-dependent implementation; raw sensor scale and axis orientation still need physical tuning. Virtual gamepad, live mapping application and SteamVR/OpenXR integration are not implemented.
+- Gyro pointer output is an early hardware-dependent implementation; raw sensor scale and axis orientation still need physical tuning. Per-game virtual gamepad profiles and SteamVR/OpenXR integration are not implemented. Steam/SDL acceptance still requires physical testing.
 - Telemetry history is memory-only and resets when the BLE session reconnects or the dashboard process restarts.
 - Controller connection and touchpad cursor movement have been verified. Sensor scales, timestamp semantics and touchpad coordinate packing still need validation.
 - The connection status is only a hint derived from the daemon's status page; it is not a direct BLE connection-state API.
