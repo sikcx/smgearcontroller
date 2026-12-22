@@ -1611,10 +1611,12 @@ class ControlWindow(Gtk.ApplicationWindow):
                 self.update_calibration_progress, progress))
 
     def show_result(self, result):
-        if not self.closing:
-            message = result.get("message", "Unknown result")
+        if self.closing:
+            return False
+        message = result.get("message", "Unknown result")
         self.action_label.set_text(message)
-        if hasattr(self, "calibration_progress"):
+        if hasattr(self, "calibration_progress") and (
+                "calibration" in message.casefold() or "sample" in message.casefold()):
             if result.get("ok"):
                 self.calibration_progress.set_fraction(1.0)
                 self.calibration_progress.set_text("Complete")
@@ -1622,7 +1624,8 @@ class ControlWindow(Gtk.ApplicationWindow):
                 self.calibration_progress.set_fraction(0.0)
                 self.calibration_progress.set_text("Not completed")
             self.calibration_progress_label.set_text(message)
-        if hasattr(self, "bluetooth_status") and "restart" in message.casefold():
+        if hasattr(self, "bluetooth_status") and ("restart" in message.casefold()
+                                                   or "daemon" in message.casefold()):
             self.bluetooth_status.set_text(message)
         return False
 
