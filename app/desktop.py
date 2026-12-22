@@ -24,7 +24,8 @@ except (ImportError, ValueError) as exc:
 from .daemon_control import DaemonControl, process_identity
 from .connection_history import ConnectionHistory
 from .desktop_client import (AIR_DEFAULTS, DAEMON_CONFIG, DesktopClient, input_config,
-                             load_air, save_air)
+                             load_air, save_air, load_calibration_history,
+                             restore_calibration_snapshot)
 from .tray import TrayItem
 from .feature_tests import BUTTONS, LiveTest, live_available, run_self_tests
 from .desktop_navigation import Navigation
@@ -1509,6 +1510,76 @@ class ControlWindow(Gtk.ApplicationWindow):
                   "or physical sensor units are correct.",
             xalign=0, wrap=True))
 
+        history_title = Gtk.Label(label="Calibration history", xalign=0)
+        history_title.add_css_class("title-3")
+        box.append(history_title)
+        box.append(Gtk.Label(
+            label="Keep the last 10 successful captures. Select one to inspect its raw offsets "
+                  "or restore it as the active calibration.",
+            xalign=0, wrap=True))
+        self.calibration_history_picker = Gtk.DropDown.new_from_strings(["No saved captures"])
+        box.append(self.calibration_history_picker)
+        self.calibration_history_detail = Gtk.Label(
+            label="No calibration history yet.", xalign=0, wrap=True, selectable=True)
+        box.append(self.calibration_history_detail)
+        history_actions = Gtk.Box(spacing=8)
+        refresh_history = Gtk.Button(label="Refresh history")
+        refresh_history.connect("clicked", self.refresh_calibration_history)
+        restore_history = Gtk.Button(label="Restore selected calibration")
+        restore_history.connect("clicked", self.restore_selected_calibration)
+        history_actions.append(refresh_history)
+        history_actions.append(restore_history)
+        box.append(history_actions)
+        self.calibration_history_snapshots = []
+        self.calibration_history_picker.connect(
+            "notify::selected", self.show_calibration_history_detail)
+        self.refresh_calibration_history()
+
+    def refresh_calibration_history(self, _button=None):
+        try:
+            self.calibration_history_snapshots = load_calibration_history()
+            labels = []
+            for item in self.calibration_history_snapshots:
+                stamp = time.strftime("%Y-%m-%d %H:%M:%S",
+                                      time.localtime(item.get("updated", 0)))
+                labels.append(f"{stamp} · {item['samples']} samples")
+            if not labels:
+                labels = ["No saved captures"]
+            self.calibration_history_picker.set_model(
+                Gtk.StringList.new(labels))
+            self.calibration_history_picker.set_selected(0)
+            self.show_calibration_history_detail()
+        except (OSError, ValueError, TypeError) as exc:
+            self.calibration_history_snapshots = []
+            self.calibration_history_detail.set_text(
+                f"Could not load calibration history: {exc}")
+
+    def show_calibration_history_detail(self, *_args):
+        index = self.calibration_history_picker.get_selected()
+        if not self.calibration_history_snapshots or index >= len(self.calibration_history_snapshots):
+            self.calibration_history_detail.set_text("No saved calibration captures.")
+            return
+        item = self.calibration_history_snapshots[index]
+        gyro = item["gyroscope_offset"]
+        accel = item["accelerometer_offset"]
+        quality = item.get("stationary_quality", {})
+        self.calibration_history_detail.set_text(
+            f"Gyro offset · X {gyro['x']:.2f}  Y {gyro['y']:.2f}  Z {gyro['z']:.2f}\n"
+            f"Accel offset · X {accel['x']:.2f}  Y {accel['y']:.2f}  Z {accel['z']:.2f}\n"
+            f"Stationary check · {quality.get('label', 'not recorded') if isinstance(quality, dict) else 'not recorded'}")
+
+    def restore_selected_calibration(self, _button):
+        index = self.calibration_history_picker.get_selected()
+        try:
+            restored = restore_calibration_snapshot(index)
+            self.calibration_progress_label.set_text(
+                f"Restored calibration from {restored['samples']} samples. "
+                "Recheck pointer drift before using it.")
+            self.action_label.set_text("Previous calibration restored.")
+        except (OSError, ValueError, TypeError) as exc:
+            self.calibration_progress_label.set_text(
+                f"Could not restore calibration: {exc}")
+
     def make_input_page(self):
         page, box = self.page()
         self.tabs.add_page(page, "Input controls", "Touchpad", "pointer mouse speed acceleration smoothing invert live visualizer")
@@ -1779,6 +1850,8 @@ class ControlWindow(Gtk.ApplicationWindow):
                 self.calibration_progress.set_fraction(0.0)
                 self.calibration_progress.set_text("Not completed")
             self.calibration_progress_label.set_text(message)
+            if result.get("ok") and hasattr(self, "calibration_history_picker"):
+                self.refresh_calibration_history()
         if hasattr(self, "bluetooth_status") and ("restart" in message.casefold()
                                                    or "daemon" in message.casefold()):
             self.bluetooth_status.set_text(message)
