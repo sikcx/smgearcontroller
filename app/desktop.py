@@ -128,7 +128,10 @@ class ControlWindow(Gtk.ApplicationWindow):
             self.feature_state = {"gesture_actions": {}, "app_profiles": {},
                                   "gamepad": {"enabled": False, "mode": "disabled",
                                               "sensitivity": 1.0, "deadzone": 0.12,
-                                              "button_map": {}}}
+                                              "button_map": {"trigger": "south", "click": "east",
+                                                             "home": "start", "back": "select",
+                                                             "vol_up": "right_shoulder",
+                                                             "vol_down": "left_shoulder"}}}
             print(f"Feature profile file ignored: {exc}", file=sys.stderr)
         self.virtual_gamepad = VirtualGamepad()
         self.gamepad_pressed = set()
