@@ -1,49 +1,39 @@
 # Roblox One-Handed Gear VR Controller Setup
 
-This is a starter mapping for the Samsung Gear VR Controller (ET-YO324) using
-GVR Control Deck's current experimental virtual gamepad.
+GVR Control Deck includes a one-handed virtual gamepad layout for the Samsung
+Gear VR Controller (ET-YO324).
 
-## Current supported mapping
+## Mapping
 
 | Gear VR input | Virtual gamepad output |
 |---|---|
-| Touchpad position | Left stick (movement) |
-| Trigger | South / A button |
-| Touchpad click | East / B button |
+| Touchpad position | Left stick — character movement |
+| Gyroscope Z rotation | Right stick X — camera left/right |
+| Gyroscope X rotation | Right stick Y — camera up/down |
+| Trigger | South / A |
+| Touchpad click | East / B |
 | Home | Start |
 | Back | Select |
-| Volume up | Right shoulder |
-| Volume down | Left shoulder |
+| Volume up/down | Right/left shoulder |
 
-The current virtual-gamepad implementation sends touchpad coordinates to the
-left stick only. It does **not** currently send gyro motion to the right stick,
-and it does not yet provide a per-game Roblox profile loader or editable
-button-remapping UI. Do not expect camera control from gyro until that feature
-is implemented and tested.
+Gyroscope output uses raw controller counts with a noise deadzone and bounded
+response. Axis direction and sensitivity may need physical tuning; it is not
+claimed to be calibrated for every controller.
 
-## Enable it
+## Enable
 
 1. Connect the Gear VR Controller in GVR Control Deck.
 2. Open **Input Devices → Virtual gamepad**.
-3. Press **Enable virtual gamepad**.
-4. Leave GVR Control Deck running while playing.
-5. Open Steam (if launching Roblox through Steam) and check Steam Input's
-   controller test. Roblox support can vary by launch method and game.
+3. Press **Enable Roblox one-handed gamepad**.
+4. Keep GVR Control Deck running while playing.
+5. Confirm the virtual device appears in Linux/Steam before launching Roblox.
 
-## One-handed play notes
+Roblox experiences have different input support. Some may require keyboard
+and mouse controls or have their own controller settings. This sends standard
+Linux gamepad events; it cannot guarantee every Roblox experience accepts them.
 
-- The touchpad is the movement stick.
-- Use the trigger for the primary action and touchpad click for the secondary
-  action where the game accepts standard gamepad buttons.
-- Roblox experiences use different control schemes. Some may require keyboard
-  and mouse input or offer in-game control settings.
-- If the virtual controller is not listed by Steam, first confirm that Linux
-  sees the device and that Steam has been fully restarted after enabling it.
+## Troubleshooting
 
-## Known limitations
-
-- Experimental uinput output; Steam/SDL and Roblox acceptance have not been
-  validated on every Linux session or Roblox experience.
-- No gyro-to-right-stick camera mapping yet.
-- No automatic Roblox detection or per-game profile switching yet.
-- This preset is a setup guide, not an importable app profile.
+If the gamepad does not appear, check /dev/uinput access and confirm Linux
+lists **GVR Control Deck Virtual Gamepad** in /proc/bus/input/devices.
+Restart Steam after enabling if Steam was already open.
