@@ -135,3 +135,16 @@ The native Air Mouse page now maintains a bounded 120-sample rolling estimate of
 ## Offline gesture recognition core (2026-12-22)
 
 Added app/gesture_recognition.py with pure tap, hold and four-direction swipe classification. It accepts timestamped contact samples, validates thresholds and resets on invalid or backwards-clock data. Unit tests cover classification and reset behaviour. It is intentionally not wired into live touchpad input: the controller's contact semantics and coordinate scaling still require physical validation. App version is 0.4.9.
+
+
+## GVR Control Deck 0.5.0 feature suite (2026-12-22)
+
+- Added an explicit opt-in uinput gamepad. It is never created during startup; physical buttons map to gamepad buttons and touchpad coordinates map to the left stick. Device cleanup runs on disable, window close and output failure. Steam/SDL acceptance and physical stick feel remain to be tested.
+- Added a gesture action editor with a strict allowlist and persistent configuration. Live gesture execution remains disabled until raw contact transitions and coordinate semantics are validated.
+- Added per-application Air Mouse profiles with X11/xdotool process detection, automatic profile apply and restoration of prior settings on app change. Wayland reports unavailable instead of guessing.
+- Added five-second calibration progress, unique sample count and the existing stationary-quality/P90 raw spread report.
+- Added Steam, SteamCMD, SDL2/SDL3, session/display and uinput permission diagnostics.
+- Added a reconnect control that requests restart through the existing daemon owner; no second BLE client is started and external owners are not killed.
+- Added a native controller diagram with live observed button highlights.
+- Added complete JSON backup/restore using the existing validated local backup API plus gesture, application, gamepad and theme state.
+- Physical controller, Steam/SDL and desktop-session validation remains pending. The stable Python BLE path is unchanged.
