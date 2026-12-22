@@ -82,7 +82,8 @@ milestone refers to a separate driver implementation.
 - [x] Xbox-style, Nintendo-style and trigger-only mapping presets.
 - [ ] Touchpad-to-stick tuning modes (absolute position and relative movement).
 - [x] Configurable stick deadzone, sensitivity, response curve and per-axis inversion.
-- [x] Physical button remapping editor with unmapped option and restore-defaults action.\n- [ ] Chord actions.
+- [x] Physical button remapping editor with unmapped option and restore-defaults action.
+- [ ] Chord actions.
 - [x] Device lifecycle cleanup on disable, shutdown and output errors.
 - [x] Read-only Steam, SDL2/SDL3, session type and uinput permission checks; real Steam/SDL testing pending.
 - [ ] No automatic creation of a virtual device until the user enables it.
