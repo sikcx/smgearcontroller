@@ -32,6 +32,7 @@ from .desktop_navigation import Navigation
 from .profile_store import load_profiles, save_profile, delete_profile
 from .version import APP_NAME, VERSION, read_build_info
 from .gyro_drift import GyroDriftMonitor
+from .setup_checks import collect_setup_checks
 from .feature_suite import (VirtualGamepad, active_application_id, integration_report,
                              load_feature_state, make_backup, read_backup, save_feature_state,
                              validate_backup, write_backup, GESTURES, GESTURE_ACTIONS, touchpad_to_stick)
@@ -1196,6 +1197,29 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.offline_results = Gtk.Label(label="Offline checks do not access the controller or emit input.",
                                          xalign=0, wrap=True, selectable=True)
         box.append(self.offline_results)
+
+        setup_title = Gtk.Label(label="First-run setup check", xalign=0,
+                                css_classes=["title-3"])
+        box.append(setup_title)
+        box.append(Gtk.Label(
+            label="Non-invasive checks for Python, BLE dependencies, BlueZ, desktop session "
+                  "and the existing daemon. Nothing is installed, started or modified.",
+            xalign=0, wrap=True))
+        self.setup_results = Gtk.Label(label="Run the setup check to inspect this system.",
+                                       xalign=0, wrap=True, selectable=True)
+        box.append(self.setup_results)
+        setup_refresh = Gtk.Button(label="Check setup readiness")
+        setup_refresh.connect("clicked", self.refresh_setup_checks)
+        box.append(setup_refresh)
+        self.refresh_setup_checks()
+
+    def refresh_setup_checks(self, _button=None):
+        checks = collect_setup_checks(self.last_frame or {})
+        lines = []
+        for key, item in checks.items():
+            status = "READY" if item["ok"] else "CHECK"
+            lines.append(f"{status} · {key.replace('_', ' ').title()} — {item['detail']}")
+        self.setup_results.set_text("\\n".join(lines))
 
     def test_page_selected(self, number):
         if number == self.test_page:
