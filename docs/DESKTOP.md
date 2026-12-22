@@ -132,3 +132,14 @@ The JSON session export includes a summary calculated from the retained desktop 
 These are descriptive raw-count statistics. Intervals measure the coalesced desktop status stream, not individual BLE packet timing; a long interval is not proof of packet loss. Sensor units and axis orientation remain unverified.
 
 The JSON summary also reconstructs observed button press/release edges from the retained status samples. These are only transitions visible in the coalesced stream; very short presses can be absent and the list is not a lossless hardware event log.
+
+
+## Experimental feature suite (0.5.0)
+
+The native desktop app now includes a controller diagram, an opt-in virtual gamepad, gesture binding editor, per-application Air Mouse profiles, Steam/SDL capability checks, Bluetooth recovery request and complete backup/restore.
+
+- The virtual gamepad is created only after pressing **Enable virtual gamepad**. It maps controller buttons to standard gamepad buttons and touchpad position to the left stick. It is closed on disable or app exit. It is an experimental uinput device; Steam/SDL recognition and physical touchpad range still require testing.
+- Gesture bindings are saved locally but not executed yet. Live execution is gated until raw touch contact down/up and coordinate semantics are verified.
+- Per-application Air Mouse switching uses `xdotool` on X11. Wayland does not expose an equivalent app identity through this feature, so automatic switching is unavailable there.
+- Bluetooth recovery restarts through the current daemon owner. It does not create a second BLE connection or take over an externally owned service.
+- Backup/restore uses the local dashboard API on `127.0.0.1:8766` and includes daemon configuration, settings, calibration, named Air Mouse profiles and experimental feature state.
