@@ -1,6 +1,6 @@
 import unittest
 
-from app.feature_suite import (BACKUP_FORMAT, VirtualGamepad, integration_report,
+from app.feature_suite import (BACKUP_FORMAT, VirtualGamepad, integration_report, load_feature_state, save_feature_state,
     make_backup, validate_app_profiles, validate_backup, validate_gamepad_config,
     validate_gesture_actions)
 
@@ -53,6 +53,18 @@ class FeatureSuiteTests(unittest.TestCase):
         report = integration_report()
         self.assertIn("steam", report)
         self.assertIn("display", report)
+
+    def test_feature_state_round_trip(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "feature-state.json"
+            saved = save_feature_state(path, {
+                "gesture_actions": {"tap": "mouse-left-click"},
+                "app_profiles": {"steam": {"label": "Steam", "air_mouse": {"sensitivity": 1.5}}},
+                "gamepad": {"enabled": False}})
+            self.assertEqual(load_feature_state(path), saved)
+
 
 
 if __name__ == "__main__":
