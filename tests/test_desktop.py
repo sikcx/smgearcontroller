@@ -318,3 +318,43 @@ class DesktopBackendTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         dc.save_air(invalid)
                     self.assertEqual(settings.read_text(), before)
+
+    def test_calibration_history_keeps_recent_snapshots_and_restores_selected(self):
+        from app import desktop_client as dc
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(dc, "CALIBRATION", root / "calibration.json"), \
+                 patch.object(dc, "CALIBRATION_HISTORY", root / "history.json"):
+                for base in (1, 2, 3):
+                    samples = [
+                        {"timestamp_raw": i, "gyroscope_raw": {
+                            "x": base, "y": base + 1, "z": base + 2},
+                         "accelerometer_raw": {"x": 10, "y": 20, "z": 30}}
+                        for i in range(12)
+                    ]
+                    dc.save_calibration(samples)
+                history = dc.load_calibration_history()
+                self.assertEqual(len(history), 3)
+                self.assertEqual(history[0]["gyroscope_offset"]["x"], 3)
+                restored = dc.restore_calibration_snapshot(2)
+                self.assertEqual(restored["gyroscope_offset"]["x"], 1)
+                active = json.loads((root / "calibration.json").read_text())
+                self.assertEqual(active["gyroscope_offset"]["x"], 1)
+
+    def test_calibration_history_rejects_invalid_restore_index_and_corrupt_data(self):
+        from app import desktop_client as dc
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            history = root / "history.json"
+            active = root / "calibration.json"
+            with patch.object(dc, "CALIBRATION_HISTORY", history), \
+                 patch.object(dc, "CALIBRATION", active):
+                with self.assertRaises(ValueError):
+                    dc.restore_calibration_snapshot(0)
+                history.write_text(json.dumps({"snapshots": [{
+                    "samples": 12, "gyroscope_offset": {"x": 0, "y": 0, "z": float("nan")},
+                    "accelerometer_offset": {"x": 0, "y": 0, "z": 0}}]}))
+                with self.assertRaises(ValueError):
+                    dc.load_calibration_history()
+                self.assertFalse(active.exists())
+
