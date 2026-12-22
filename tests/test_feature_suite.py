@@ -2,7 +2,7 @@ import unittest
 
 from app.feature_suite import (BACKUP_FORMAT, VirtualGamepad, integration_report, load_feature_state, save_feature_state,
     make_backup, validate_app_profiles, validate_backup, validate_gamepad_config,
-    validate_gesture_actions)
+    validate_gesture_actions, touchpad_to_stick)
 
 
 class FeatureSuiteTests(unittest.TestCase):
@@ -42,6 +42,17 @@ class FeatureSuiteTests(unittest.TestCase):
                       {"button_map": {"unknown": "south"}}):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_gamepad_config(value)
+
+    def test_touchpad_to_stick_deadzone_sensitivity_and_bounds(self):
+        self.assertEqual(touchpad_to_stick([511.5, 511.5]), (0, 0))
+        self.assertEqual(touchpad_to_stick([520, 520], deadzone=0.12), (0, 0))
+        self.assertEqual(touchpad_to_stick(None), (0, 0))
+        self.assertEqual(touchpad_to_stick([1023, 511.5]), (32767, 0))
+        self.assertEqual(touchpad_to_stick([0, 1023]), (-23170, 23170))
+        with self.assertRaises(ValueError):
+            touchpad_to_stick([float("nan"), 0])
+        with self.assertRaises(ValueError):
+            touchpad_to_stick([0, 0], sensitivity=5)
 
     def test_virtual_gamepad_does_not_open_on_construction(self):
         gamepad = VirtualGamepad()
