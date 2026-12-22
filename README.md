@@ -17,7 +17,7 @@ under its MIT license. See `daemon/LICENSE`.
 | ET-YO324 live telemetry and sensor values | Needs validation |
 | Gyro air mouse | Timestamped rate processing implemented; physical tuning still needs validation |
 | Standalone BLE driver | Not implemented |
-| Virtual gamepad | Experimental opt-in uinput device with touchpad stick, button remapping, deadzone/sensitivity tuning and live readout; physical Steam/SDL validation pending |
+| Virtual gamepad | Experimental opt-in feature retained for compatibility; parked and not a development priority |
 | VR runtime bridge | Not implemented |
 
 The bundled daemon uses Bleak for BLE transport. The standalone driver entry
@@ -211,3 +211,20 @@ Install the runtime requirements and `pytest` in your virtual environment to run
 The dashboard binds to `127.0.0.1`. Commands are selected from a fixed allow-list and are not executed through a shell. Do not expose this control interface to an untrusted network.
 
 Not affiliated with Samsung.
+
+
+## Calibration history and setup readiness
+
+The native Calibration guide retains the 10 most recent successful calibration captures.
+You can inspect their gyro/accelerometer raw offsets and stationary-sample spread,
+then explicitly restore a previous capture. History is stored locally in
+`~/.config/gearvr-control-center/calibration-history.json`.
+
+Diagnostics also includes a non-invasive first-run setup check for Python,
+Bleak, optional evdev output support, BlueZ/D-Bus, desktop session and the
+currently observed daemon state. It does not install packages, start services
+or open another Bluetooth connection.
+
+Virtual gamepad development is parked. Its existing opt-in implementation is
+left in place for compatibility; current work is focused on the physical
+controller, Air Mouse, touchpad, calibration and diagnostics.
