@@ -112,6 +112,9 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.session_previous_buttons = set()
         self.touchpad_trail = deque(maxlen=24)
         self.touchpad_active = False
+        self.last_output_event_count = 0
+        self.output_event_lines = deque(maxlen=40)
+        self._seen_output_events = set()
         self.client = DesktopClient(self.queue_frame, self.queue_error)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -187,6 +190,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         box.append(self.telemetry)
         self.tabs.add_page(page, "Controller", "Live telemetry", "status sensors accelerometer gyro battery")
         self.make_session_page()
+        self.make_event_log_page()
         self.make_air_page()
         self.make_calibration_guide_page()
         self.make_input_page()
@@ -399,6 +403,58 @@ class ControlWindow(Gtk.ApplicationWindow):
                 else:
                     bar.set_fraction(0.0)
                     bar.set_text("—")
+
+    def make_event_log_page(self):
+        page, box = self.page()
+        self.tabs.add_page(page, "Controller", "Output event log",
+                           "button press release timestamp key events uinput history")
+        box.append(Gtk.Label(
+            label="Recent virtual input events emitted by the daemon. These are output events, "
+                  "not a lossless record of every physical button packet.",
+            xalign=0, wrap=True))
+        actions = Gtk.Box(spacing=8)
+        clear = Gtk.Button(label="Clear event history")
+        clear.connect("clicked", self.clear_output_event_history)
+        actions.append(clear)
+        box.append(actions)
+        self.output_event_view = Gtk.Label(
+            label="Waiting for controller input events…", xalign=0, yalign=0,
+            wrap=True, selectable=True)
+        self.output_event_view.set_selectable(True)
+        box.append(self.output_event_view)
+
+    def update_output_event_log(self, frame):
+        events = frame.get("events") or []
+        if not isinstance(events, (list, tuple)):
+            return
+        for event in events:
+            if not isinstance(event, (list, tuple)) or len(event) != 3:
+                continue
+            try:
+                stamp, name, value = float(event[0]), str(event[1]), int(event[2])
+                if not math.isfinite(stamp) or value not in (0, 1, 2):
+                    continue
+            except (TypeError, ValueError, OverflowError):
+                continue
+            # Keep only newly observed tail entries; the source history is bounded to 40.
+            key = (stamp, name, value)
+            if key in self._seen_output_events:
+                continue
+            self._seen_output_events.add(key)
+            self.output_event_lines.append(
+                f"{time.strftime('%H:%M:%S', time.localtime(stamp))}.{int((stamp % 1) * 1000):03d}  "
+                f"{name:<22}  { {0: 'RELEASE', 1: 'PRESS', 2: 'REPEAT'}[value] }")
+        if len(self._seen_output_events) > 160:
+            self._seen_output_events = set(
+                (float(item[0]), str(item[1]), int(item[2]))
+                for item in events if isinstance(item, (list, tuple)) and len(item) == 3)
+        self.output_event_view.set_text("\\n".join(self.output_event_lines) or
+                                        "No virtual input events observed yet.")
+
+    def clear_output_event_history(self, _button):
+        self.output_event_lines.clear()
+        self._seen_output_events.clear()
+        self.output_event_view.set_text("Event history cleared. New events will appear here.")
 
     def reset_session_capture(self, _button):
         self.session_history.clear()
@@ -1189,6 +1245,7 @@ class ControlWindow(Gtk.ApplicationWindow):
         self.last_frame = frame
         self.update_dashboard(frame)
         self.update_session_monitor(frame)
+        self.update_output_event_log(frame)
         touch = frame.get("touch")
         if isinstance(touch, (list, tuple)) and len(touch) >= 2:
             try:
