@@ -23,9 +23,10 @@ except (ImportError, ValueError) as exc:
 
 from .daemon_control import DaemonControl, process_identity
 from .connection_history import ConnectionHistory
-from .desktop_client import (AIR_DEFAULTS, DAEMON_CONFIG, DesktopClient, input_config,
-                             load_air, save_air, load_calibration_history,
+from .desktop_client import (AIR_DEFAULTS, CALIBRATION, DAEMON_CONFIG, DesktopClient, input_config,
+                             load_air, read_json, save_air, load_calibration_history,
                              restore_calibration_snapshot)
+from .controller_insights import build_controller_report
 from .tray import TrayItem
 from .feature_tests import BUTTONS, LiveTest, live_available, run_self_tests
 from .desktop_navigation import Navigation
@@ -1220,7 +1221,31 @@ class ControlWindow(Gtk.ApplicationWindow):
         setup_refresh = Gtk.Button(label="Check setup readiness")
         setup_refresh.connect("clicked", self.refresh_setup_checks)
         box.append(setup_refresh)
+        advanced = Gtk.Button(label="Generate 30-point controller report")
+        advanced.connect("clicked", self.generate_controller_report)
+        box.append(advanced)
+        self.advanced_report = Gtk.Label(
+            label="The report uses only telemetry already observed by this app.",
+            xalign=0, wrap=True, selectable=True)
+        box.append(self.advanced_report)
         self.refresh_setup_checks()
+
+    def generate_controller_report(self, _button=None):
+        calibration = read_json(CALIBRATION, {})
+        report = build_controller_report(
+            self.last_frame or {}, list(self.session_samples), calibration)
+        lines = ["CONTROLLER HEALTH REPORT · READ ONLY"]
+        for key, value in report.items():
+            if isinstance(value, float):
+                shown = f"{value:.2f}"
+            elif value is None:
+                shown = "Not available"
+            elif isinstance(value, list):
+                shown = ", ".join(value) if value else "None"
+            else:
+                shown = str(value)
+            lines.append(f"{key.replace('_', ' ').title()}: {shown}")
+        self.advanced_report.set_text("\\n".join(lines))
 
     def refresh_setup_checks(self, _button=None):
         checks = collect_setup_checks(self.last_frame or {})
