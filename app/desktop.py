@@ -1269,7 +1269,7 @@ class ControlWindow(Gtk.ApplicationWindow):
             else:
                 shown = str(value)
             lines.append(f"{key.replace('_', ' ').title()}: {shown}")
-        self.controller_report_text = "\\n".join(lines)
+        self.controller_report_text = "\n".join(lines)
         self.advanced_report.set_text(self.controller_report_text)
         self.copy_controller_report_button.set_sensitive(True)
 
@@ -1291,7 +1291,7 @@ class ControlWindow(Gtk.ApplicationWindow):
             status = ("READY" if item["ok"] else
                       "OPTIONAL" if key == "evdev" else "CHECK")
             lines.append(f"{status} · {key.replace('_', ' ').title()} — {item['detail']}")
-        self.setup_results.set_text("\\n".join(lines))
+        self.setup_results.set_text("\n".join(lines))
 
     def test_page_selected(self, number):
         if number == self.test_page:
