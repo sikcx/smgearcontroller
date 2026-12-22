@@ -65,8 +65,19 @@ def validate_gamepad_config(value):
     mode = value.get("mode", "disabled")
     sensitivity = value.get("sensitivity", 1.0)
     deadzone = value.get("deadzone", 0.12)
+    default_map = {"trigger": "south", "click": "east", "home": "start",
+                   "back": "select", "vol_up": "right_shoulder",
+                   "vol_down": "left_shoulder"}
+    button_map = value.get("button_map", default_map)
     if not isinstance(enabled, bool) or mode not in ("disabled", "gyro", "touchpad", "hybrid"):
         raise ValueError("Invalid gamepad enable state or mode")
+    if not isinstance(button_map, dict) or set(button_map) - set(default_map):
+        raise ValueError("Invalid physical button mapping")
+    if any(target not in (None, "none", "south", "east", "west", "north",
+                          "left_shoulder", "right_shoulder", "select", "start",
+                          "left_stick", "right_stick") for target in button_map.values()):
+        raise ValueError("Unsupported virtual gamepad button")
+    button_map = {key: button_map.get(key, target) for key, target in default_map.items()}
     if (isinstance(sensitivity, bool) or not isinstance(sensitivity, (int, float))
             or not math.isfinite(sensitivity) or not 0.1 <= sensitivity <= 4.0):
         raise ValueError("Gamepad sensitivity must be between 0.1 and 4.0")
@@ -76,7 +87,7 @@ def validate_gamepad_config(value):
     if enabled and mode == "disabled":
         raise ValueError("Select gyro, touchpad or hybrid mode before enabling")
     return {"enabled": enabled, "mode": mode, "sensitivity": float(sensitivity),
-            "deadzone": float(deadzone)}
+            "deadzone": float(deadzone), "button_map": button_map}
 
 
 def integration_report():
