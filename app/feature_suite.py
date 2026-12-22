@@ -82,7 +82,9 @@ def validate_gamepad_config(value):
                           "left_shoulder", "right_shoulder", "select", "start",
                           "left_stick", "right_stick") for target in button_map.values()):
         raise ValueError("Unsupported virtual gamepad button")
-    button_map = {key: button_map.get(key, target) for key, target in default_map.items()}
+    button_map = {key: (None if button_map.get(key, target) == "none"
+                           else button_map.get(key, target))
+                  for key, target in default_map.items()}
     if (isinstance(sensitivity, bool) or not isinstance(sensitivity, (int, float))
             or not math.isfinite(sensitivity) or not 0.1 <= sensitivity <= 4.0):
         raise ValueError("Gamepad sensitivity must be between 0.1 and 4.0")
