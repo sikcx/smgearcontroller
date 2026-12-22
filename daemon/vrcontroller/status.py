@@ -23,6 +23,7 @@ def desktop_snapshot(daemon):
             "buttons": packet.get("buttons", []), "touch": packet.get("touch"),
             "imu": (packet.get("imu") or [])[-1:],
             "desktop_output": snapshot.get("desktop_output", {}),
+            "events": snapshot.get("events", [])[-40:],
             "diagnostics": diagnostics.snapshot() if isinstance(diagnostics, InputDiagnostics) else None}
 
 
